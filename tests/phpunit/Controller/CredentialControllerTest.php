@@ -13,7 +13,9 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
@@ -62,7 +64,7 @@ class CredentialControllerTest extends TestCase
             }
 
             try {
-                $controller->toggleCredential($request, new Credential(), new Group(), true);
+                $controller->toggleCredential($request, $this->credential(), $this->group(), true);
                 $this->fail('AccessDeniedException expected');
             } catch (AccessDeniedException) {
             }
@@ -78,7 +80,7 @@ class CredentialControllerTest extends TestCase
         $request = new Request();
         $request->headers->set(CredentialController::CSRF_HEADER, self::TOKEN);
 
-        $response = $controller->toggleCredential($request, new Credential(), new Group(), true);
+        $response = $controller->toggleCredential($request, $this->credential(), $this->group(), true);
 
         $this->assertSame(200, $response->getStatusCode());
     }
@@ -95,19 +97,135 @@ class CredentialControllerTest extends TestCase
         $controller->loadCredentials(new Request([], ['_token' => 'forged']));
     }
 
-    private function makeController(CredentialService $service): CredentialController
+    private function group(string $name = 'COMMERCIAL', bool $active = true, string $requiredRole = ''): Group
+    {
+        return (new Group())->setName($name)->setActive($active)->setRequiredRole($requiredRole);
+    }
+
+    private function credential(bool $visible = true, array $statusList = []): Credential
+    {
+        return (new Credential())->setRole('ROLE_X_Y')->setVisible($visible)->setStatusList($statusList);
+    }
+
+    private function validRequest(): Request
+    {
+        $request = new Request();
+        $request->headers->set(CredentialController::CSRF_HEADER, self::TOKEN);
+
+        return $request;
+    }
+
+    public function testInactiveGroupIsRefused(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->never())->method($this->anything());
+
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->makeController($service)->toggleGroup($this->validRequest(), $this->group(active: false), true);
+    }
+
+    public function testSuperAdminGroupIsRefused(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->never())->method($this->anything());
+
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->makeController($service)->toggleCredential(
+            $this->validRequest(),
+            $this->credential(),
+            $this->group('SUPER_ADMIN'),
+            true,
+        );
+    }
+
+    public function testInvisibleCredentialIsRefused(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->never())->method($this->anything());
+
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->makeController($service)->toggleCredential(
+            $this->validRequest(),
+            $this->credential(visible: false),
+            $this->group(),
+            true,
+        );
+    }
+
+    public function testGroupRequiredRoleMustBeGranted(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->never())->method($this->anything());
+
+        $this->expectException(AccessDeniedException::class);
+
+        $this->makeController($service, granted: false)->toggleGroup(
+            $this->validRequest(),
+            $this->group(requiredRole: 'ROLE_ADMIN_COMMERCIAL'),
+            true,
+        );
+    }
+
+    public function testGroupRequiredRoleGrantedIsAccepted(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->once())->method('toggleGroup');
+
+        $response = $this->makeController($service)->toggleGroup(
+            $this->validRequest(),
+            $this->group(requiredRole: 'ROLE_ADMIN_COMMERCIAL'),
+            true,
+        );
+
+        $this->assertSame(200, $response->getStatusCode());
+    }
+
+    public function testUnknownStatusIsRefused(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->never())->method('allowForStatus');
+
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->makeController($service)->allowForStatus(
+            $this->validRequest(),
+            $this->credential(statusList: ['A', 'B']),
+            $this->group(),
+            'NOT-IN-LIST',
+            true,
+        );
+    }
+
+    public function testKnownStatusIsAccepted(): void
+    {
+        $service = $this->createMock(CredentialService::class);
+        $service->expects($this->once())->method('allowForStatus');
+
+        $this->makeController($service)->allowForStatus(
+            $this->validRequest(),
+            $this->credential(statusList: ['A', 'B']),
+            $this->group(),
+            'A',
+            true,
+        );
+    }
+
+    private function makeController(CredentialService $service, bool $granted = true): CredentialController
     {
         $controller = new CredentialController(
             $service,
             $this->createMock(Security::class),
             $this->createMock(TranslatorInterface::class),
         );
-        $controller->setContainer($this->makeContainer());
+        $controller->setContainer($this->makeContainer($granted));
 
         return $controller;
     }
 
-    private function makeContainer(): Container
+    private function makeContainer(bool $granted = true): Container
     {
         $manager = $this->createMock(CsrfTokenManagerInterface::class);
         $manager->method('isTokenValid')->willReturnCallback(
@@ -117,6 +235,10 @@ class CredentialControllerTest extends TestCase
 
         $container = new Container();
         $container->set('security.csrf.token_manager', $manager);
+
+        $checker = $this->createMock(AuthorizationCheckerInterface::class);
+        $checker->method('isGranted')->willReturn($granted);
+        $container->set('security.authorization_checker', $checker);
 
         return $container;
     }
