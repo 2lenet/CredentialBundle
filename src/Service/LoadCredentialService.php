@@ -44,20 +44,57 @@ class LoadCredentialService
     {
         $credentials = $this->client->load();
 
-        $this->em->getRepository(GroupCredential::class)->createQueryBuilder('g')->delete()->getQuery()->execute();
-        $this->em->getRepository(Credential::class)->createQueryBuilder('c')->delete()->getQuery()->execute();
+        // nothing is deleted before the whole response is known to be usable
+        $this->validate($credentials);
 
-        $this->groupListener->disable();
+        $this->em->wrapInTransaction(function () use ($credentials): void {
+            $this->em->getRepository(GroupCredential::class)->createQueryBuilder('g')->delete()->getQuery()->execute();
+            $this->em->getRepository(Credential::class)->createQueryBuilder('c')->delete()->getQuery()->execute();
 
-        try {
-            $this->loadCredentials($credentials['credentials']);
-            $this->loadGroups($credentials['groups']);
-            $this->loadGroupCredentials($credentials['group_credentials']);
-        } finally {
-            $this->groupListener->enable();
-        }
+            $this->groupListener->disable();
 
+            try {
+                $this->loadCredentials($credentials['credentials']);
+                $this->loadGroups($credentials['groups']);
+                $this->loadGroupCredentials($credentials['group_credentials']);
+            } finally {
+                $this->groupListener->enable();
+            }
+        });
+
+        // only once the transaction is committed, otherwise the cache would be rebuilt from the old data
         $this->resetCache();
+    }
+
+    /**
+     * @throws RemoteApiException
+     */
+    private function validate(array $data): void
+    {
+        $required = [
+            'credentials' => 'role',
+            'groups' => 'name',
+            'group_credentials' => ['group', 'credential'],
+        ];
+
+        foreach ($required as $key => $fields) {
+            if (!isset($data[$key]) || !is_array($data[$key])) {
+                throw new RemoteApiException(sprintf('Invalid response from the remote repository: "%s" is missing.', $key));
+            }
+
+            foreach ($data[$key] as $index => $item) {
+                foreach ((array) $fields as $field) {
+                    if (!is_array($item) || !isset($item[$field]) || !is_string($item[$field]) || $item[$field] === '') {
+                        throw new RemoteApiException(sprintf(
+                            'Invalid response from the remote repository: "%s[%s]" has no valid "%s".',
+                            $key,
+                            $index,
+                            $field,
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     public function loadCredentials(array $credentials): void
@@ -74,6 +111,9 @@ class LoadCredentialService
         foreach ($groups as $group) {
             $this->groupFactory->createFromArray($group);
         }
+
+        // GroupCredentialFactory looks the groups up by name: they must be in the database first
+        $this->em->flush();
     }
 
     public function loadGroupCredentials(array $groupCredentials): void

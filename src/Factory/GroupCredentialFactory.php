@@ -42,8 +42,8 @@ class GroupCredentialFactory
         $groupCredential
             ->setGroupe($group)
             ->setCredential($credential)
-            ->setAllowed($groupCredentialArray['allowed'])
-            ->setStatusAllowed($groupCredentialArray['statusAllowed']);
+            ->setAllowed($groupCredentialArray['allowed'] ?? false)
+            ->setStatusAllowed($groupCredentialArray['statusAllowed'] ?? false);
 
         $this->em->persist($groupCredential);
 

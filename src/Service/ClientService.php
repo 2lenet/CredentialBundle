@@ -97,7 +97,12 @@ class ClientService
 
         $this->throwIfRemoteError($response);
 
-        return json_decode($response->getContent(false), true);
+        $data = json_decode($response->getContent(false), true);
+        if (!is_array($data)) {
+            throw new RemoteApiException('Invalid response from the remote repository: JSON object expected.');
+        }
+
+        return $data;
     }
 
     /**
