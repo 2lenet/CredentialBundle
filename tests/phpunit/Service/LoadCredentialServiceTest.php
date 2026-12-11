@@ -28,7 +28,7 @@ class LoadCredentialServiceTest extends TestCase
 {
     private ArrayAdapter $cache;
 
-    private EntityManagerInterface $em;
+    private EntityManagerInterface&MockObject $em;
 
     private ClientService&MockObject $client;
 
