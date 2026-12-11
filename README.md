@@ -45,6 +45,10 @@ Check that the changes are correct and execute them:
 php bin/console doctrine:migrations:migrate
 ```
 
+## Upgrade
+
+- From 3.1 to 3.2: see [UPGRADE-3.2.md](UPGRADE-3.2.md).
+
 ## Translations
 
 The bundle ships with translations for the following locales: `fr`, `en`, `de`.
