@@ -15,11 +15,25 @@ These configurations will be used during various commands to keep your remote re
 
 ```yaml
 lle_credential:
-    client_url: http://remote-repository
+    client_url: https://remote-repository.example
     client_public_url: https://www.remote-repository.com
     project_code: PROJECT
-    project_token: abcde123
+    project_token: '%env(CREDENTIAL_PROJECT_TOKEN)%'
 ```
+
+### Security
+
+- The project token is sent in the `Authorization` header of every call. **Never commit it**: read it from an
+  environment variable (`%env(...)%`) or, better, from a Symfony secret (`%env(secret:CREDENTIAL_PROJECT_TOKEN)%`).
+- `client_url` must use `https`. Plain `http` is only accepted for `localhost`, `127.0.0.1`, an internal
+  single-label host name (for instance a Docker service such as `http://remote-repository`) and the `dev` and
+  `test` environments. Any other `http` url is refused before the token is sent.
+- Redirections are never followed (the token must not be replayed to another host): a `3xx` answer is reported as
+  an error.
+- `lle:credential:load` and the *Pull* button replace the whole matrix with the remote content, after validating
+  it. The number of rights granted and revoked is logged (`warning` level, logger channel of your application).
+- Error messages written by the remote repository are shortened and stripped of markup before being displayed;
+  network errors only display a generic message (the details stay in the exception chain, for your logs).
 
 ## Remote configuration — optional vs required
 

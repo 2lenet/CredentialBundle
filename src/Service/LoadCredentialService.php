@@ -14,6 +14,7 @@ use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Lle\CredentialBundle\Factory\GroupFactory;
 use Lle\CredentialBundle\EventListener\GroupListener;
 use Psr\Cache\CacheItemPoolInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -31,6 +32,7 @@ class LoadCredentialService
         protected ClientService $client,
         protected TranslatorInterface $translator,
         protected GroupListener $groupListener,
+        protected ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -46,6 +48,8 @@ class LoadCredentialService
 
         // nothing is deleted before the whole response is known to be usable
         $this->validate($credentials);
+
+        $before = $this->allowedRights();
 
         $this->em->wrapInTransaction(function () use ($credentials): void {
             $this->em->getRepository(GroupCredential::class)->createQueryBuilder('g')->delete()->getQuery()->execute();
@@ -64,6 +68,28 @@ class LoadCredentialService
 
         // only once the transaction is committed, otherwise the cache would be rebuilt from the old data
         $this->resetCache();
+
+        $after = $this->allowedRights();
+        $this->logger?->warning('Rights replaced by the remote repository content.', [
+            'granted' => count(array_diff_key($after, $before)),
+            'revoked' => count(array_diff_key($before, $after)),
+            'total' => count($after),
+        ]);
+    }
+
+    /**
+     * The granted rights as a set of "group|role" keys.
+     *
+     * @return array<string, true>
+     */
+    private function allowedRights(): array
+    {
+        $rights = [];
+        foreach ($this->em->getRepository(GroupCredential::class)->findBy(['allowed' => true]) as $groupCredential) {
+            $rights[$groupCredential->getGroupe()?->getName() . '|' . $groupCredential->getCredential()?->getRole()] = true;
+        }
+
+        return $rights;
     }
 
     /**

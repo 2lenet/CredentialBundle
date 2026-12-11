@@ -16,6 +16,7 @@ use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\LoadCredentialService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -27,6 +28,8 @@ class LoadCredentialServiceTest extends TestCase
     private EntityManagerInterface $em;
 
     private ClientService $client;
+
+    private ?LoggerInterface $logger = null;
 
     /** @var list<string> */
     private array $events = [];
@@ -81,6 +84,7 @@ class LoadCredentialServiceTest extends TestCase
             $this->client,
             $this->createMock(TranslatorInterface::class),
             $this->createMock(GroupListener::class),
+            $this->logger,
         );
     }
 
@@ -130,6 +134,18 @@ class LoadCredentialServiceTest extends TestCase
 
         $this->assertSame(['begin', 'delete', 'delete', 'flush', 'flush', 'flush', 'commit'], $this->events);
         $this->assertNotSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+    }
+
+    public function testAppliedChangesAreLogged(): void
+    {
+        $this->client->method('load')->willReturn(['credentials' => [], 'groups' => [], 'group_credentials' => []]);
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects($this->once())->method('warning')->with(
+            $this->stringContains('remote repository'),
+            $this->equalTo(['granted' => 0, 'revoked' => 0, 'total' => 0]),
+        );
+
+        $this->makeService()->load();
     }
 
     public function testFailureDuringRebuildDoesNotResetCache(): void

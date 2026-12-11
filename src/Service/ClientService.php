@@ -84,7 +84,7 @@ class ClientService
     {
         $this->checkClientConfig();
 
-        $response = $this->client->request(
+        $response = $this->request(
             'GET',
             $this->buildUrl('/api/project/pull/' . rawurlencode((string)$this->projectCode)),
             [
@@ -117,7 +117,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl('/api/project/warmup/' . rawurlencode((string)$this->projectCode)),
             [
@@ -144,7 +144,7 @@ class ClientService
     {
         $this->checkClientConfig();
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl('/api/project/init/' . rawurlencode((string)$this->projectCode)),
             [
@@ -162,10 +162,12 @@ class ClientService
 
         try {
             if ($response->getStatusCode() === Response::HTTP_BAD_REQUEST) {
-                throw new ProjectAlreadyInitializedException($response->getContent(false));
+                throw new ProjectAlreadyInitializedException(
+                    $this->sanitizeRemoteMessage($response->getContent(false))
+                );
             }
         } catch (TransportExceptionInterface $e) {
-            throw new RemoteApiException($e->getMessage());
+            throw $this->transportError($e);
         }
 
         $this->throwIfRemoteError($response);
@@ -183,7 +185,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/toggle-group/'
@@ -216,7 +218,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/toggle-section/'
@@ -251,7 +253,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/toggle-credential/'
@@ -286,7 +288,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/allow-status/'
@@ -321,7 +323,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/allow-for-status/'
@@ -358,7 +360,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl('/api/project/group/create/' . rawurlencode((string)$this->projectCode)),
             [
@@ -388,7 +390,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl(
                 '/api/project/group/edit/' . rawurlencode((string)$this->projectCode),
@@ -421,7 +423,7 @@ class ClientService
             return;
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'DELETE',
             $this->buildUrl(
                 '/api/project/group/delete/' . rawurlencode((string)$this->projectCode),
@@ -454,7 +456,7 @@ class ClientService
             );
         }
 
-        $response = $this->client->request(
+        $response = $this->request(
             'POST',
             $this->buildUrl('/api/project/group/sync/' . rawurlencode((string)$this->projectCode)),
             [
@@ -476,6 +478,71 @@ class ClientService
      *
      * @param array<string, string> $query
      */
+    /**
+     * Every call carries the project token, so it never goes out over a clear-text connection to a
+     * remote host and is never replayed to another host through a redirect.
+     *
+     * @throws RemoteApiException
+     */
+    private function request(string $method, string $url, array $options = []): ResponseInterface
+    {
+        $this->assertSecureUrl($url);
+
+        try {
+            return $this->client->request($method, $url, [...$options, 'max_redirects' => 0]);
+        } catch (TransportExceptionInterface $e) {
+            throw $this->transportError($e);
+        }
+    }
+
+    /**
+     * Plain http is only accepted towards the local machine or an internal single-label host name
+     * (Docker service, e.g. http://remote-repository), or outside of production.
+     *
+     * @throws RemoteApiException
+     */
+    private function assertSecureUrl(string $url): void
+    {
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        if ($scheme === 'https') {
+            return;
+        }
+
+        $host = strtolower(trim((string) parse_url($url, PHP_URL_HOST), '[]'));
+        $isInternal = $host === 'localhost' || $host === '127.0.0.1' || $host === '::1'
+            || ($host !== '' && !str_contains($host, '.') && !str_contains($host, ':'));
+
+        if ($scheme === 'http' && ($isInternal || in_array($this->environment, ['dev', self::TEST_ENVIRONMENT], true))) {
+            return;
+        }
+
+        throw new RemoteApiException(
+            'The remote repository url must use https (http is only accepted for localhost, '
+            . 'a single-label host name or the dev and test environments).'
+        );
+    }
+
+    /**
+     * The message of a transport error contains the url and the project code: it is kept out of the
+     * message shown to users, but stays reachable through getPrevious() for the logs.
+     */
+    private function transportError(TransportExceptionInterface $e): RemoteApiException
+    {
+        return new RemoteApiException('Unable to reach the remote repository.', 0, $e);
+    }
+
+    /**
+     * A message written by the remote repository is displayed to users: bound its size and drop
+     * control characters and markup.
+     */
+    private function sanitizeRemoteMessage(string $message): string
+    {
+        $message = strip_tags($message);
+        $message = (string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $message);
+
+        return trim(mb_substr($message, 0, 200));
+    }
+
     private function buildUrl(string $path, array $query = []): string
     {
         $url = $this->clientUrl . $path;
@@ -494,12 +561,18 @@ class ClientService
     {
         try {
             $statusCode = $response->getStatusCode();
+            if ($statusCode >= 300 && $statusCode < 400) {
+                // redirections are not followed (see request()): do not take a 3xx for a success
+                throw new RemoteApiException('Unexpected redirection from the remote repository.');
+            }
             if ($statusCode >= 400) {
-                $body = json_decode($response->getContent(false), true) ?? [];
-                throw new RemoteApiException($body['message'] ?? 'Remote API error.');
+                $body = json_decode($response->getContent(false), true);
+                $message = is_array($body) && is_string($body['message'] ?? null) ? $body['message'] : '';
+
+                throw new RemoteApiException($this->sanitizeRemoteMessage($message) ?: 'Remote API error.');
             }
         } catch (TransportExceptionInterface $e) {
-            throw new RemoteApiException($e->getMessage());
+            throw $this->transportError($e);
         }
     }
 
