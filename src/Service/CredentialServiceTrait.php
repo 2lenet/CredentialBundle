@@ -6,8 +6,6 @@ use Lle\CredentialBundle\Entity\Credential;
 
 trait CredentialServiceTrait
 {
-    use ResetRightsCacheTrait;
-
     /**
      * @param Credential[] $credentials
      */

@@ -15,6 +15,7 @@ use Lle\CredentialBundle\Factory\GroupFactory;
 use Lle\CredentialBundle\Security\CredentialVoter;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\LoadCredentialService;
+use Lle\CredentialBundle\Service\RightsCache;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -89,7 +90,7 @@ class LoadCredentialServiceTest extends TestCase
         return new LoadCredentialService(
             $this->createMock(ParameterBagInterface::class),
             $this->em,
-            $this->cache,
+            new RightsCache($this->cache),
             $this->createMock(CredentialFactory::class),
             $this->createMock(GroupFactory::class),
             $this->createMock(GroupCredentialFactory::class),

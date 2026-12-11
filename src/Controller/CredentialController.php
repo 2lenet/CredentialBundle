@@ -4,20 +4,13 @@ namespace Lle\CredentialBundle\Controller;
 
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
-use Lle\CredentialBundle\Exception\ConfigurationClientUrlNotDefinedException;
-use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
-use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
-use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Service\CredentialService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 class CredentialController extends AbstractController
 {
@@ -27,8 +20,6 @@ class CredentialController extends AbstractController
 
     public function __construct(
         protected CredentialService $credentialService,
-        protected Security $security,
-        protected TranslatorInterface $translator,
     ) {
     }
 
@@ -38,13 +29,7 @@ class CredentialController extends AbstractController
     {
         $this->guard($request, $group);
 
-        try {
-            $this->credentialService->toggleGroup($group, $check);
-        } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            return new JsonResponse(['error' => $this->translator->trans('flash.credential.misconfigured', [], 'CredentialBundle')], Response::HTTP_INTERNAL_SERVER_ERROR);
-        } catch (RemoteApiException $e) {
-            return new JsonResponse(['remoteError' => $this->translator->trans('flash.credential.toggle_group.remote_sync_failed', ['%error%' => $e->getMessage()], 'CredentialBundle')]);
-        }
+        $this->credentialService->toggleGroup($group, $check);
 
         return new JsonResponse();
     }
@@ -55,13 +40,7 @@ class CredentialController extends AbstractController
     {
         $this->guard($request, $group);
 
-        try {
-            $this->credentialService->toggleSection($section, $group, $check);
-        } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            return new JsonResponse(['error' => $this->translator->trans('flash.credential.misconfigured', [], 'CredentialBundle')], Response::HTTP_INTERNAL_SERVER_ERROR);
-        } catch (RemoteApiException $e) {
-            return new JsonResponse(['remoteError' => $this->translator->trans('flash.credential.toggle_section.remote_sync_failed', ['%error%' => $e->getMessage()], 'CredentialBundle')]);
-        }
+        $this->credentialService->toggleSection($section, $group, $check);
 
         return new JsonResponse();
     }
@@ -72,13 +51,7 @@ class CredentialController extends AbstractController
     {
         $this->guard($request, $group, $credential);
 
-        try {
-            $this->credentialService->toggleCredential($credential, $group, $check);
-        } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            return new JsonResponse(['error' => $this->translator->trans('flash.credential.misconfigured', [], 'CredentialBundle')], Response::HTTP_INTERNAL_SERVER_ERROR);
-        } catch (RemoteApiException $e) {
-            return new JsonResponse(['remoteError' => $this->translator->trans('flash.credential.toggle_credential.remote_sync_failed', ['%error%' => $e->getMessage()], 'CredentialBundle')]);
-        }
+        $this->credentialService->toggleCredential($credential, $group, $check);
 
         return new JsonResponse();
     }
@@ -89,13 +62,7 @@ class CredentialController extends AbstractController
     {
         $this->guard($request, $group, $credential);
 
-        try {
-            $this->credentialService->allowStatus($credential, $group, $check);
-        } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            return new JsonResponse(['error' => $this->translator->trans('flash.credential.misconfigured', [], 'CredentialBundle')], Response::HTTP_INTERNAL_SERVER_ERROR);
-        } catch (RemoteApiException $e) {
-            return new JsonResponse(['remoteError' => $this->translator->trans('flash.credential.allow_status.remote_sync_failed', ['%error%' => $e->getMessage()], 'CredentialBundle')]);
-        }
+        $this->credentialService->allowStatus($credential, $group, $check);
 
         return new JsonResponse();
     }
@@ -110,13 +77,7 @@ class CredentialController extends AbstractController
             throw new NotFoundHttpException('Unknown status for this credential.');
         }
 
-        try {
-            $this->credentialService->allowForStatus($credential, $group, $status, $check);
-        } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            return new JsonResponse(['error' => $this->translator->trans('flash.credential.misconfigured', [], 'CredentialBundle')], Response::HTTP_INTERNAL_SERVER_ERROR);
-        } catch (RemoteApiException $e) {
-            return new JsonResponse(['remoteError' => $this->translator->trans('flash.credential.allow_for_status.remote_sync_failed', ['%error%' => $e->getMessage()], 'CredentialBundle')]);
-        }
+        $this->credentialService->allowForStatus($credential, $group, $status, $check);
 
         return new JsonResponse();
     }

@@ -2,22 +2,16 @@
 
 namespace Lle\CredentialBundle\Command;
 
-use Lle\CredentialBundle\Exception\ConfigurationClientUrlNotDefinedException;
-use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
-use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
 use Lle\CredentialBundle\Exception\ProjectAlreadyInitializedException;
-use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Service\InitCredentialService;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(
     name: 'lle:credential:init-project',
     description: 'Initialize a project',
 )]
-class InitProjectCommand extends Command
+class InitProjectCommand extends AbstractRemoteCommand
 {
     public function __construct(
         protected InitCredentialService $initCredentialService,
@@ -25,20 +19,13 @@ class InitProjectCommand extends Command
         parent::__construct();
     }
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    protected function process(OutputInterface $output): void
     {
         try {
             $this->initCredentialService->init();
             $output->writeln('<info>Project initialized successfully.</info>');
-        } catch (ConfigurationProjectCodeNotDefinedException | ConfigurationClientUrlNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
-            $output->writeln('<error>You must define client configuration.</error>');
-            return Command::FAILURE;
-        } catch (RemoteApiException $e) {
-            $output->writeln('<comment>Remote sync failed: ' . $e->getMessage() . '</comment>');
         } catch (ProjectAlreadyInitializedException $e) {
             $output->writeln('<comment>Project already initialized on remote: ' . $e->getMessage() . '</comment>');
         }
-
-        return Command::SUCCESS;
     }
 }

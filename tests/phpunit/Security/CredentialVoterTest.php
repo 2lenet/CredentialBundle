@@ -9,14 +9,12 @@ use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
 use Lle\CredentialBundle\Entity\GroupCredential;
 use Lle\CredentialBundle\Security\CredentialVoter;
-use Lle\CredentialBundle\Service\CredentialServiceTrait;
+use Lle\CredentialBundle\Service\RightsCache;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\InMemoryUser;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 class CredentialVoterTest extends TestCase
 {
@@ -81,19 +79,7 @@ class CredentialVoterTest extends TestCase
 
     private function resetCredentialCache(): void
     {
-        $cache = $this->cache;
-        $service = new class ($cache) {
-            use CredentialServiceTrait;
-
-            protected ParameterBagInterface $parameterBag;
-
-            protected TranslatorInterface $translator;
-
-            public function __construct(protected CacheItemPoolInterface $cache)
-            {
-            }
-        };
-        $service->resetCache();
+        (new RightsCache($this->cache))->reset();
     }
 
     private function isGranted(CredentialVoter $voter, string $role): bool

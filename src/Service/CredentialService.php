@@ -12,20 +12,17 @@ use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Doctrine\ORM\EntityManagerInterface;
-use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Lle\CredentialBundle\Exception\CredentialException;
 
 class CredentialService
 {
-    use ResetRightsCacheTrait;
-
     public function __construct(
         protected EntityManagerInterface $em,
         protected GroupCredentialFactory $groupCredentialFactory,
         protected CredentialFactory $credentialFactory,
         protected ClientService $client,
-        protected CacheItemPoolInterface $cache,
+        protected RightsCache $rightsCache,
         protected ?LoggerInterface $logger = null,
     ) {
     }
@@ -45,7 +42,7 @@ class CredentialService
         $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
-        $this->resetCache();
+        $this->rightsCache->reset();
         $this->logChange('toggle_group', $group, $check, $changes);
 
         $this->callRemote('toggle_group', $group, fn() => $this->client->toggleGroup($group, $check));
@@ -71,7 +68,7 @@ class CredentialService
         $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
-        $this->resetCache();
+        $this->rightsCache->reset();
         $this->logChange('toggle_section', $group, $check, $changes, ['section' => $section]);
 
         $this->callRemote('toggle_section', $group, fn() => $this->client->toggleSection($section, $group, $check));
@@ -94,7 +91,7 @@ class CredentialService
         $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
-        $this->resetCache();
+        $this->rightsCache->reset();
         $this->logChange('toggle_credential', $group, $check, $changes);
 
         $this->callRemote('toggle_credential', $group, fn() => $this->client->toggleCredential($credential, $group, $check));
@@ -117,7 +114,7 @@ class CredentialService
         $changes = $this->allowStatusGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
-        $this->resetCache();
+        $this->rightsCache->reset();
         $this->logChange('allow_status', $group, $check, $changes, ['field' => 'statusAllowed']);
 
         $this->callRemote('allow_status', $group, fn() => $this->client->allowStatus($credential, $group, $check));
@@ -155,7 +152,7 @@ class CredentialService
         $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
-        $this->resetCache();
+        $this->rightsCache->reset();
         $this->logChange('allow_for_status', $group, $check, $changes, ['status' => $status]);
 
         $this->callRemote(

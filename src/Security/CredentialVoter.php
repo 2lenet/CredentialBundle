@@ -6,6 +6,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Lle\CredentialBundle\Contracts\StatusPropertyInterface;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\GroupCredential;
+use Lle\CredentialBundle\Service\RightsCache;
 use Psr\Cache\CacheItemPoolInterface;
 use Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
@@ -16,9 +17,10 @@ use Symfony\Contracts\Service\ResetInterface;
 
 class CredentialVoter extends Voter implements ResetInterface
 {
-    public const CACHE_KEY_GROUP_RIGHTS = 'group_credentials';
-    public const CACHE_KEY_ROLES = 'all_credentials';
-    public const CACHE_KEY_VERSION = 'credentials_version';
+    // the entries belong to RightsCache, which is the one invalidating them
+    public const CACHE_KEY_GROUP_RIGHTS = RightsCache::KEY_GROUP_RIGHTS;
+    public const CACHE_KEY_ROLES = RightsCache::KEY_ROLES;
+    public const CACHE_KEY_VERSION = RightsCache::KEY_VERSION;
 
     private bool $checked = true;
 

@@ -10,7 +10,6 @@ use Lle\CredentialBundle\Service\CredentialService;
 use Lle\CredentialBundle\Service\LoadCredentialService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -19,7 +18,6 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
-use Symfony\Contracts\Translation\TranslatorInterface;
 
 class CredentialControllerTest extends TestCase
 {
@@ -89,7 +87,7 @@ class CredentialControllerTest extends TestCase
     {
         $service = $this->createMock(LoadCredentialService::class);
         $service->expects($this->never())->method('load');
-        $controller = new LoadCredentialController($service, $this->createMock(TranslatorInterface::class));
+        $controller = new LoadCredentialController($service);
         $controller->setContainer($this->makeContainer());
 
         $this->expectException(AccessDeniedException::class);
@@ -215,11 +213,7 @@ class CredentialControllerTest extends TestCase
 
     private function makeController(CredentialService $service, bool $granted = true): CredentialController
     {
-        $controller = new CredentialController(
-            $service,
-            $this->createMock(Security::class),
-            $this->createMock(TranslatorInterface::class),
-        );
+        $controller = new CredentialController($service);
         $controller->setContainer($this->makeContainer($granted));
 
         return $controller;

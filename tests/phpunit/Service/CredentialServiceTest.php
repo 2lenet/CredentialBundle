@@ -12,6 +12,7 @@ use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Lle\CredentialBundle\Security\CredentialVoter;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\CredentialService;
+use Lle\CredentialBundle\Service\RightsCache;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -66,7 +67,7 @@ class CredentialServiceTest extends TestCase
             $groupCredentialFactory,
             $this->createMock(CredentialFactory::class),
             $this->client,
-            $this->cache,
+            new RightsCache($this->cache),
             $this->logger,
         );
     }

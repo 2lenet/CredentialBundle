@@ -75,27 +75,16 @@ class ClientService
     }
 
     /**
-     * @throws ConfigurationProjectCodeNotDefinedException
      * @throws ConfigurationClientUrlNotDefinedException
-     * @throws RemoteApiException
+     * @throws ConfigurationProjectCodeNotDefinedException
      * @throws ConfigurationProjectTokenNotDefinedException
+     * @throws RemoteApiException
      */
     public function load(): array
     {
         $this->checkClientConfig();
 
-        $response = $this->request(
-            'GET',
-            $this->buildUrl('/api/project/pull/' . rawurlencode((string)$this->projectCode)),
-            [
-                'headers' => [
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ]
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $response = $this->call('GET', $this->endpoint('pull'));
 
         $data = json_decode($response->getContent(false), true);
         if (!is_array($data)) {
@@ -117,20 +106,7 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl('/api/project/warmup/' . rawurlencode((string)$this->projectCode)),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-                'body' => json_encode($credentials)
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $this->call('POST', $this->endpoint('warmup'), body: json_encode($credentials));
     }
 
     /**
@@ -144,21 +120,7 @@ class ClientService
     {
         $this->checkClientConfig();
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl('/api/project/init/' . rawurlencode((string)$this->projectCode)),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-                'body' => json_encode(
-                    $data,
-                    JSON_PRETTY_PRINT
-                )
-            ]
-        );
+        $response = $this->send('POST', $this->endpoint('init'), body: json_encode($data, JSON_PRETTY_PRINT));
 
         try {
             if ($response->getStatusCode() === Response::HTTP_BAD_REQUEST) {
@@ -185,25 +147,7 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl(
-                '/api/project/toggle-group/'
-                . rawurlencode((string)$this->projectCode)
-                . '/'
-                . ($check ? 1 : 0),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $this->call('POST', $this->endpoint('toggle-group', (string) (int) $check), $this->groupQuery($group));
     }
 
     /**
@@ -218,27 +162,7 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl(
-                '/api/project/toggle-section/'
-                . rawurlencode((string)$this->projectCode)
-                . '/'
-                . rawurlencode($section)
-                . '/'
-                . ($check ? 1 : 0),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $this->call('POST', $this->endpoint('toggle-section', $section, (string) (int) $check), $this->groupQuery($group));
     }
 
     /**
@@ -253,27 +177,11 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
+        $this->call(
             'POST',
-            $this->buildUrl(
-                '/api/project/toggle-credential/'
-                . rawurlencode((string)$this->projectCode)
-                . '/'
-                . rawurlencode((string)$credential->getRole())
-                . '/'
-                . ($check ? 1 : 0),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
+            $this->endpoint('toggle-credential', (string) $credential->getRole(), (string) (int) $check),
+            $this->groupQuery($group),
         );
-
-        $this->throwIfRemoteError($response);
     }
 
     /**
@@ -288,27 +196,11 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
+        $this->call(
             'POST',
-            $this->buildUrl(
-                '/api/project/allow-status/'
-                . rawurlencode((string)$this->projectCode)
-                . '/'
-                . rawurlencode((string)$credential->getRole())
-                . '/'
-                . ($check ? 1 : 0),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
+            $this->endpoint('allow-status', (string) $credential->getRole(), (string) (int) $check),
+            $this->groupQuery($group),
         );
-
-        $this->throwIfRemoteError($response);
     }
 
     /**
@@ -323,29 +215,11 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
+        $this->call(
             'POST',
-            $this->buildUrl(
-                '/api/project/allow-for-status/'
-                . rawurlencode((string)$this->projectCode)
-                . '/'
-                . rawurlencode((string)$credential->getRole())
-                . '/'
-                . rawurlencode($status)
-                . '/'
-                . ($check ? 1 : 0),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
+            $this->endpoint('allow-for-status', (string) $credential->getRole(), $status, (string) (int) $check),
+            $this->groupQuery($group),
         );
-
-        $this->throwIfRemoteError($response);
     }
 
     /**
@@ -360,22 +234,7 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl('/api/project/group/create/' . rawurlencode((string)$this->projectCode)),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-                'body' => json_encode($this->normalizer->normalize($group, 'array', [
-                    'groups' => Group::GROUP_API_GROUP,
-                ])),
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $this->call('POST', $this->endpoint('group/create'), body: $this->encodeGroup($group));
     }
 
     /**
@@ -390,25 +249,12 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
+        $this->call(
             'POST',
-            $this->buildUrl(
-                '/api/project/group/edit/' . rawurlencode((string)$this->projectCode),
-                [self::QUERY_PARAMETER_GROUP_NAME => $oldName],
-            ),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-                'body' => json_encode($this->normalizer->normalize($group, 'array', [
-                    'groups' => Group::GROUP_API_GROUP,
-                ])),
-            ]
+            $this->endpoint('group/edit'),
+            [self::QUERY_PARAMETER_GROUP_NAME => $oldName],
+            $this->encodeGroup($group),
         );
-
-        $this->throwIfRemoteError($response);
     }
 
     /**
@@ -423,21 +269,7 @@ class ClientService
             return;
         }
 
-        $response = $this->request(
-            'DELETE',
-            $this->buildUrl(
-                '/api/project/group/delete/' . rawurlencode((string)$this->projectCode),
-                [self::QUERY_PARAMETER_GROUP_NAME => (string)$group->getName()],
-            ),
-            [
-                'headers' => [
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-            ]
-        );
-
-        $this->throwIfRemoteError($response);
+        $this->call('DELETE', $this->endpoint('group/delete'), $this->groupQuery($group));
     }
 
     /**
@@ -456,40 +288,80 @@ class ClientService
             );
         }
 
-        $response = $this->request(
-            'POST',
-            $this->buildUrl('/api/project/group/sync/' . rawurlencode((string)$this->projectCode)),
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => $this->projectToken,
-                    ...$this->getActorHeaders(),
-                ],
-                'body' => json_encode($groups),
-            ]
-        );
+        $this->call('POST', $this->endpoint('group/sync'), body: json_encode($groups));
+    }
 
-        $this->throwIfRemoteError($response);
+    /**
+     * /api/project/{action}/{projectCode}/{segments...}, every segment url-encoded.
+     */
+    private function endpoint(string $action, string ...$segments): string
+    {
+        $path = '/api/project/' . $action . '/' . rawurlencode((string) $this->projectCode);
+        foreach ($segments as $segment) {
+            $path .= '/' . rawurlencode($segment);
+        }
+
+        return $path;
     }
 
     /**
      * Free-text identifiers (a group name may contain a "/") travel in the query string: a path
      * segment cannot carry one, and %2F never survives routing.
      *
-     * @param array<string, string> $query
+     * @return array<string, string>
      */
+    private function groupQuery(Group $group): array
+    {
+        return [self::QUERY_PARAMETER_GROUP_NAME => (string) $group->getName()];
+    }
+
+    private function encodeGroup(Group $group): string|false
+    {
+        return json_encode($this->normalizer->normalize($group, 'array', [
+            'groups' => Group::GROUP_API_GROUP,
+        ]));
+    }
+
+    /**
+     * Sends the request and turns an error answer into a RemoteApiException.
+     *
+     * @param array<string, string> $query
+     *
+     * @throws RemoteApiException
+     */
+    private function call(string $method, string $path, array $query = [], string|false|null $body = null): ResponseInterface
+    {
+        $response = $this->send($method, $path, $query, $body);
+        $this->throwIfRemoteError($response);
+
+        return $response;
+    }
+
     /**
      * Every call carries the project token, so it never goes out over a clear-text connection to a
      * remote host and is never replayed to another host through a redirect.
      *
+     * @param array<string, string> $query
+     *
      * @throws RemoteApiException
      */
-    private function request(string $method, string $url, array $options = []): ResponseInterface
+    private function send(string $method, string $path, array $query = [], string|false|null $body = null): ResponseInterface
     {
+        $url = $this->buildUrl($path, $query);
         $this->assertSecureUrl($url);
 
+        $headers = ['Authorization' => $this->projectToken, ...$this->getActorHeaders()];
+        if ($method === 'POST') {
+            $headers['Content-Type'] = 'application/json';
+        }
+
+        $options = ['headers' => $headers, 'max_redirects' => 0];
+        if ($body !== null && $body !== false) {
+            $options['body'] = $body;
+        }
+
         try {
-            return $this->client->request($method, $url, [...$options, 'max_redirects' => 0]);
+            return $this->client->request($method, $url, $options);
         } catch (TransportExceptionInterface $e) {
             throw $this->transportError($e);
         }

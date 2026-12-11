@@ -13,7 +13,6 @@ use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Lle\CredentialBundle\Factory\GroupFactory;
 use Lle\CredentialBundle\EventListener\GroupListener;
-use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -25,7 +24,7 @@ class LoadCredentialService
     public function __construct(
         protected ParameterBagInterface $parameterBag,
         protected EntityManagerInterface $em,
-        protected CacheItemPoolInterface $cache,
+        protected RightsCache $rightsCache,
         protected CredentialFactory $credentialFactory,
         protected GroupFactory $groupFactory,
         protected GroupCredentialFactory $groupCredentialFactory,
@@ -78,7 +77,7 @@ class LoadCredentialService
         }
 
         // only once the transaction is committed, otherwise the cache would be rebuilt from the old data
-        $this->resetCache();
+        $this->rightsCache->reset();
 
         $after = $this->allowedRights();
         $this->logger?->warning('Rights replaced by the remote repository content.', [
