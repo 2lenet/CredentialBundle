@@ -35,6 +35,7 @@ jobs:
                 with:
                     php-version: ${{ matrix.php_version }}
                     coverage: none
+                    extensions: pdo_sqlite
                     tools: composer:v2
 
             -   name: "Get the Composer cache directory"
