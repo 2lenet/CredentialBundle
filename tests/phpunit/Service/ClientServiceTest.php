@@ -266,7 +266,7 @@ class ClientServiceTest extends TestCase
     {
         $message = "<script>alert(1)</script>bad\nline " . str_repeat('x', 500);
         $httpClient = new MockHttpClient(
-            new MockResponse(json_encode(['message' => $message]), ['http_code' => 500])
+            new MockResponse((string) json_encode(['message' => $message]), ['http_code' => 500])
         );
 
         try {

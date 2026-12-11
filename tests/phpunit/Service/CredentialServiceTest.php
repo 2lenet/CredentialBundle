@@ -12,6 +12,7 @@ use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Lle\CredentialBundle\Security\CredentialVoter;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\CredentialService;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Lle\CredentialBundle\Entity\GroupCredential;
@@ -21,11 +22,11 @@ class CredentialServiceTest extends TestCase
 {
     private ArrayAdapter $cache;
 
-    private ClientService $client;
+    private ClientService&MockObject $client;
 
     private CredentialService $service;
 
-    private LoggerInterface $logger;
+    private LoggerInterface&MockObject $logger;
 
     /** @var GroupCredential[] */
     private array $groupCredentials = [];

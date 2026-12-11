@@ -2,6 +2,7 @@
 
 namespace Lle\CredentialBundle\Tests\Service;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Doctrine\ORM\QueryBuilder;
@@ -15,6 +16,7 @@ use Lle\CredentialBundle\Security\CredentialVoter;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\LoadCredentialService;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -27,7 +29,7 @@ class LoadCredentialServiceTest extends TestCase
 
     private EntityManagerInterface $em;
 
-    private ClientService $client;
+    private ClientService&MockObject $client;
 
     private ?LoggerInterface $logger = null;
 
@@ -59,15 +61,25 @@ class LoadCredentialServiceTest extends TestCase
         $this->em->method('flush')->willReturnCallback(function (): void {
             $this->events[] = 'flush';
         });
-        $this->em->method('wrapInTransaction')->willReturnCallback(function (callable $callback) {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('beginTransaction')->willReturnCallback(function (): bool {
             $this->events[] = 'begin';
             // the cache must still be untouched while the transaction is open
             $this->assertSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
-            $result = $callback($this->em);
+
+            return true;
+        });
+        $connection->method('commit')->willReturnCallback(function (): bool {
             $this->events[] = 'commit';
 
-            return $result;
+            return true;
         });
+        $connection->method('rollBack')->willReturnCallback(function (): bool {
+            $this->events[] = 'rollback';
+
+            return true;
+        });
+        $this->em->method('getConnection')->willReturn($connection);
 
         $this->client = $this->createMock(ClientService::class);
     }
@@ -139,8 +151,9 @@ class LoadCredentialServiceTest extends TestCase
     public function testAppliedChangesAreLogged(): void
     {
         $this->client->method('load')->willReturn(['credentials' => [], 'groups' => [], 'group_credentials' => []]);
-        $this->logger = $this->createMock(LoggerInterface::class);
-        $this->logger->expects($this->once())->method('warning')->with(
+        $logger = $this->createMock(LoggerInterface::class);
+        $this->logger = $logger;
+        $logger->expects($this->once())->method('warning')->with(
             $this->stringContains('remote repository'),
             $this->equalTo(['granted' => 0, 'revoked' => 0, 'total' => 0]),
         );
@@ -148,14 +161,18 @@ class LoadCredentialServiceTest extends TestCase
         $this->makeService()->load();
     }
 
-    public function testFailureDuringRebuildDoesNotResetCache(): void
+    public function testFailureDuringRebuildRollsBackAndDoesNotResetCache(): void
     {
         $this->client->method('load')->willReturn([
             'credentials' => [['role' => 'ROLE_A_B']],
             'groups' => [],
             'group_credentials' => [],
         ]);
-        $this->em->method('wrapInTransaction')->willThrowException(new \RuntimeException('rolled back'));
+        $this->em = $this->createMock(EntityManagerInterface::class);
+        $this->em->method('getConnection')->willReturn($this->makeFailingConnection());
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('createQueryBuilder')->willThrowException(new \RuntimeException('database error'));
+        $this->em->method('getRepository')->willReturn($repository);
 
         try {
             $this->makeService()->load();
@@ -163,6 +180,24 @@ class LoadCredentialServiceTest extends TestCase
         } catch (\RuntimeException) {
         }
 
+        $this->assertSame(['begin', 'rollback'], $this->events);
         $this->assertSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+    }
+
+    private function makeFailingConnection(): Connection
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('beginTransaction')->willReturnCallback(function (): bool {
+            $this->events[] = 'begin';
+
+            return true;
+        });
+        $connection->method('rollBack')->willReturnCallback(function (): bool {
+            $this->events[] = 'rollback';
+
+            return true;
+        });
+
+        return $connection;
     }
 }

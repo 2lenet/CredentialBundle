@@ -51,7 +51,11 @@ class LoadCredentialService
 
         $before = $this->allowedRights();
 
-        $this->em->wrapInTransaction(function () use ($credentials): void {
+        // EntityManagerInterface::wrapInTransaction() does not exist on every supported doctrine/orm version
+        $connection = $this->em->getConnection();
+        $connection->beginTransaction();
+
+        try {
             $this->em->getRepository(GroupCredential::class)->createQueryBuilder('g')->delete()->getQuery()->execute();
             $this->em->getRepository(Credential::class)->createQueryBuilder('c')->delete()->getQuery()->execute();
 
@@ -64,7 +68,14 @@ class LoadCredentialService
             } finally {
                 $this->groupListener->enable();
             }
-        });
+
+            $connection->commit();
+        } catch (\Throwable $e) {
+            $connection->rollBack();
+            $this->em->clear();
+
+            throw $e;
+        }
 
         // only once the transaction is committed, otherwise the cache would be rebuilt from the old data
         $this->resetCache();

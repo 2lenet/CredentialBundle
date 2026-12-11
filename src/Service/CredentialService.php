@@ -173,7 +173,7 @@ class CredentialService
     {
         $existingsGroupCredentials = [];
         foreach ($groupCredentials as $groupCredential) {
-            $existingsGroupCredentials[$groupCredential->getCredential()?->getRole()] = $groupCredential;
+            $existingsGroupCredentials[(string) $groupCredential->getCredential()?->getRole()] = $groupCredential;
         }
 
         foreach ($credentials as $credential) {
@@ -182,7 +182,7 @@ class CredentialService
 
                 $this->em->persist($groupCredential);
 
-                $groupCredentials[$credential->getRole()] = $groupCredential;
+                $groupCredentials[(string) $credential->getRole()] = $groupCredential;
             }
         }
 

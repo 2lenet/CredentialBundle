@@ -6,30 +6,53 @@ on:
     pull_request:
         branches: [master]
 
+permissions:
+    contents: read
+
 jobs:
     phpunit:
-        name: "PHPUnit ${{ matrix.php-version }}"
+        name: "PHPUnit (PHP ${{ matrix.php_version }}, ${{ matrix.dependencies }} dependencies)"
 
         runs-on: ubuntu-latest
         strategy:
+            fail-fast: false
             matrix:
-                php_version: [8.4]
+                include:
+                    -   php_version: '8.4'
+                        dependencies: highest
+                    -   php_version: '8.4'
+                        dependencies: lowest
+                    -   php_version: '8.5'
+                        dependencies: highest
 
         steps:
-            -   uses: actions/checkout@v2
+            -   uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+                with:
+                    persist-credentials: false
+
+            -   name: "Set up PHP"
+                uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+                with:
+                    php-version: ${{ matrix.php_version }}
+                    coverage: none
+                    tools: composer:v2
+
+            -   name: "Get the Composer cache directory"
+                id: composer-cache
+                run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+            -   uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+                with:
+                    path: ${{ steps.composer-cache.outputs.dir }}
+                    key: composer-${{ runner.os }}-${{ matrix.php_version }}-${{ matrix.dependencies }}-${{ hashFiles('composer.json') }}
+                    restore-keys: composer-${{ runner.os }}-${{ matrix.php_version }}-${{ matrix.dependencies }}-
 
             -   name: "Install dependencies with Composer"
-                uses: php-actions/composer@v5
-                with:
-                    php_version: ${{ matrix.php_version }}
-                    version: 2
-                    args: --profile --ignore-platform-reqs
+                run: composer update --prefer-dist --no-progress --no-interaction ${{ matrix.dependencies == 'lowest' && '--prefer-lowest' || '' }}
+
+            -   name: "Audit dependencies"
+                if: matrix.dependencies == 'highest'
+                run: composer audit
 
             -   name: "Run PHPUnit"
-                uses: php-actions/phpunit@v2
-                with:
-                    php_version: ${{ matrix.php_version }}
-                    php_extensions: xdebug
-                    version: 10.3
-                    configuration: tests/phpunit/phpunit.xml
-                    bootstrap: vendor/autoload.php
+                run: vendor/bin/phpunit -c tests/phpunit/phpunit.xml
