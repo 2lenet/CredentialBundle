@@ -14,6 +14,8 @@ use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
 use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Service\ClientService;
+use Lle\CredentialBundle\Service\ResetRightsCacheTrait;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\Exception\SessionNotFoundException;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -28,6 +30,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 #[AsEntityListener(event: Events::postRemove, entity: Group::class)]
 class GroupListener implements EventSubscriberInterface
 {
+    use ResetRightsCacheTrait;
+
     private bool $enabled = true;
 
     /** @var array<int, string> */
@@ -40,6 +44,7 @@ class GroupListener implements EventSubscriberInterface
         protected ClientService $clientService,
         protected RequestStack $requestStack,
         protected TranslatorInterface $translator,
+        protected CacheItemPoolInterface $cache,
     ) {
     }
 
@@ -131,6 +136,9 @@ class GroupListener implements EventSubscriberInterface
 
     public function postUpdate(Group $group, PostUpdateEventArgs $event): void
     {
+        // the voter cache is keyed by group name
+        $this->resetCache();
+
         if (!$this->enabled) {
             return;
         }
@@ -150,6 +158,8 @@ class GroupListener implements EventSubscriberInterface
 
     public function postRemove(Group $group, PostRemoveEventArgs $event): void
     {
+        $this->resetCache();
+
         if (!$this->enabled) {
             return;
         }

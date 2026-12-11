@@ -12,14 +12,18 @@ use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Cache\CacheItemPoolInterface;
 
 class CredentialService
 {
+    use ResetRightsCacheTrait;
+
     public function __construct(
         protected EntityManagerInterface $em,
         protected GroupCredentialFactory $groupCredentialFactory,
         protected CredentialFactory $credentialFactory,
         protected ClientService $client,
+        protected CacheItemPoolInterface $cache,
     ) {
     }
 
@@ -36,6 +40,9 @@ class CredentialService
 
         $this->createMissingGroupCredentials($groupCredentials, $credentials, $group);
         $this->checkGroupCredentials($groupCredentials, $check);
+
+        // the local change is committed: purge before the remote call, which may throw
+        $this->resetCache();
 
         $this->client->toggleGroup($group, $check);
     }
@@ -59,6 +66,9 @@ class CredentialService
         $this->createMissingGroupCredentials($groupCredentials, $credentials, $group);
         $this->checkGroupCredentials($groupCredentials, $check);
 
+        // the local change is committed: purge before the remote call, which may throw
+        $this->resetCache();
+
         $this->client->toggleSection($section, $group, $check);
     }
 
@@ -78,6 +88,9 @@ class CredentialService
         $this->createMissingGroupCredentials($groupCredentials, [$credential], $group);
         $this->checkGroupCredentials($groupCredentials, $check);
 
+        // the local change is committed: purge before the remote call, which may throw
+        $this->resetCache();
+
         $this->client->toggleCredential($credential, $group, $check);
     }
 
@@ -96,6 +109,9 @@ class CredentialService
 
         $this->createMissingGroupCredentials($groupCredentials, [$credential], $group);
         $this->allowStatusGroupCredentials($groupCredentials, $check);
+
+        // the local change is committed: purge before the remote call, which may throw
+        $this->resetCache();
 
         $this->client->allowStatus($credential, $group, $check);
     }
@@ -130,6 +146,9 @@ class CredentialService
 
         $this->createMissingGroupCredentials($groupCredentials, [$credentialForStatus], $group);
         $this->checkGroupCredentials($groupCredentials, $check);
+
+        // the local change is committed: purge before the remote call, which may throw
+        $this->resetCache();
 
         $this->client->allowForStatus($credential, $group, $status, $check);
     }
