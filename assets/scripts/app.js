@@ -69,7 +69,7 @@ const GENERIC_ERROR = msg.genericError || 'An error occurred. Please contact an 
  */
 async function apiCall(url) {
     try {
-        const response = await fetch(url, { method: 'post' });
+        const response = await fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': msg.csrfToken || '' } });
         const data = await response.json().catch(() => null);
         return {
             ok: response.ok,

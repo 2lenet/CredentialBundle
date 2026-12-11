@@ -12,6 +12,7 @@ use Lle\CredentialBundle\Service\CredentialService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -19,6 +20,10 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 class CredentialController extends AbstractController
 {
+    public const string CSRF_TOKEN_ID = 'lle_credential';
+
+    public const string CSRF_HEADER = 'X-CSRF-Token';
+
     public function __construct(
         protected CredentialService $credentialService,
         protected Security $security,
@@ -27,9 +32,11 @@ class CredentialController extends AbstractController
     }
 
     #[IsGranted('ROLE_CREDENTIAL_ACTION_TOGGLEGROUP')]
-    #[Route('/toggle-group/{group}/{check}')]
-    public function toggleGroup(Group $group, bool $check): JsonResponse
+    #[Route('/toggle-group/{group}/{check}', name: 'admin_credential_toggle_group', methods: ['POST'])]
+    public function toggleGroup(Request $request, Group $group, bool $check): JsonResponse
     {
+        $this->checkCsrfToken($request);
+
         try {
             $this->credentialService->toggleGroup($group, $check);
         } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
@@ -42,9 +49,11 @@ class CredentialController extends AbstractController
     }
 
     #[IsGranted('ROLE_CREDENTIAL_ACTION_TOGGLERUBRIQUE')]
-    #[Route('/toggle-section/{section}/{group}/{check}')]
-    public function toggleSection(string $section, Group $group, bool $check): JsonResponse
+    #[Route('/toggle-section/{section}/{group}/{check}', name: 'admin_credential_toggle_section', methods: ['POST'])]
+    public function toggleSection(Request $request, string $section, Group $group, bool $check): JsonResponse
     {
+        $this->checkCsrfToken($request);
+
         try {
             $this->credentialService->toggleSection($section, $group, $check);
         } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
@@ -57,9 +66,11 @@ class CredentialController extends AbstractController
     }
 
     #[IsGranted('ROLE_CREDENTIAL_ACTION_TOGGLECREDENTIAL')]
-    #[Route('/toggle-credential/{credential}/{group}/{check}')]
-    public function toggleCredential(Credential $credential, Group $group, bool $check): JsonResponse
+    #[Route('/toggle-credential/{credential}/{group}/{check}', name: 'admin_credential_toggle_credential', methods: ['POST'])]
+    public function toggleCredential(Request $request, Credential $credential, Group $group, bool $check): JsonResponse
     {
+        $this->checkCsrfToken($request);
+
         try {
             $this->credentialService->toggleCredential($credential, $group, $check);
         } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
@@ -72,9 +83,11 @@ class CredentialController extends AbstractController
     }
 
     #[IsGranted('ROLE_CREDENTIAL_ACTION_ALLOWSTATUS')]
-    #[Route('/allow-status/{credential}/{group}/{check}')]
-    public function allowStatus(Credential $credential, Group $group, bool $check): JsonResponse
+    #[Route('/allow-status/{credential}/{group}/{check}', name: 'admin_credential_allow_status', methods: ['POST'])]
+    public function allowStatus(Request $request, Credential $credential, Group $group, bool $check): JsonResponse
     {
+        $this->checkCsrfToken($request);
+
         try {
             $this->credentialService->allowStatus($credential, $group, $check);
         } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
@@ -87,9 +100,11 @@ class CredentialController extends AbstractController
     }
 
     #[IsGranted('ROLE_CREDENTIAL_ACTION_ALLOWSTATUS')]
-    #[Route('/allow-for-status/{credential}/{group}/{status}/{check}')]
-    public function allowForStatus(Credential $credential, Group $group, string $status, bool $check): JsonResponse
+    #[Route('/allow-for-status/{credential}/{group}/{status}/{check}', name: 'admin_credential_allow_for_status', methods: ['POST'])]
+    public function allowForStatus(Request $request, Credential $credential, Group $group, string $status, bool $check): JsonResponse
     {
+        $this->checkCsrfToken($request);
+
         try {
             $this->credentialService->allowForStatus($credential, $group, $status, $check);
         } catch (ConfigurationClientUrlNotDefinedException | ConfigurationProjectCodeNotDefinedException | ConfigurationProjectTokenNotDefinedException) {
@@ -99,5 +114,12 @@ class CredentialController extends AbstractController
         }
 
         return new JsonResponse();
+    }
+
+    private function checkCsrfToken(Request $request): void
+    {
+        if (!$this->isCsrfTokenValid(self::CSRF_TOKEN_ID, (string) $request->headers->get(self::CSRF_HEADER))) {
+            throw $this->createAccessDeniedException('Invalid CSRF token.');
+        }
     }
 }
