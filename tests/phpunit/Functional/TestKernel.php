@@ -22,6 +22,15 @@ class TestKernel extends Kernel
 {
     use MicroKernelTrait;
 
+    public const array MATRIX_ROLES = [
+        'ROLE_ADMIN_DROITS',
+        'ROLE_CREDENTIAL_ACTION_TOGGLEGROUP',
+        'ROLE_CREDENTIAL_ACTION_TOGGLERUBRIQUE',
+        'ROLE_CREDENTIAL_ACTION_TOGGLECREDENTIAL',
+        'ROLE_CREDENTIAL_ACTION_ALLOWSTATUS',
+        'ROLE_CREDENTIAL_ACTION_UPDATE',
+    ];
+
     public const string DATABASE_DIR_ENV = 'LLE_CREDENTIAL_TEST_DIR';
 
     /**
@@ -121,15 +130,12 @@ class TestKernel extends Kernel
     public static function users(): array
     {
         return [
-            // manages the matrix
-            'admin' => ['password' => 'x', 'roles' => [
-                'ROLE_ADMIN_DROITS',
-                'ROLE_CREDENTIAL_ACTION_TOGGLEGROUP',
-                'ROLE_CREDENTIAL_ACTION_TOGGLERUBRIQUE',
-                'ROLE_CREDENTIAL_ACTION_TOGGLECREDENTIAL',
-                'ROLE_CREDENTIAL_ACTION_ALLOWSTATUS',
-                'ROLE_CREDENTIAL_ACTION_UPDATE',
-            ]],
+            // manages the matrix; holds ROLE_ORDER_EDIT (and ROLE_ORDER_HIDDEN), so may grant it, but not ROLE_ORDER_VIEW
+            'admin' => ['password' => 'x', 'roles' => [...self::MATRIX_ROLES, 'ROLE_ORDER_EDIT', 'ROLE_ORDER_HIDDEN']],
+            // same actions, but holds none of the roles of the application
+            'manager' => ['password' => 'x', 'roles' => self::MATRIX_ROLES],
+            // ROLE_SUPER_ADMIN can do anything, holding no other role than the ones opening the actions
+            'superadmin' => ['password' => 'x', 'roles' => [...self::MATRIX_ROLES, 'ROLE_SUPER_ADMIN']],
             // member of the group EDITOR: its rights come from the matrix
             'editor' => ['password' => 'x', 'roles' => ['ROLE_EDITOR']],
             // may open the page but change nothing

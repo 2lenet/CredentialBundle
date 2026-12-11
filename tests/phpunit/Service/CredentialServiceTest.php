@@ -100,6 +100,42 @@ class CredentialServiceTest extends TestCase
         $this->assertCacheWasReset();
     }
 
+    public function testAnUnrestrictedWholeToggleUsesTheBulkEndpoints(): void
+    {
+        $this->client->expects($this->once())->method('toggleGroup');
+        $this->client->expects($this->once())->method('toggleSection');
+        $this->client->expects($this->never())->method('toggleCredential');
+
+        $this->service->toggleGroup(new Group(), true);
+        $this->service->toggleSection('SECTION', new Group(), true);
+    }
+
+    public function testARestrictedWholeToggleOnlyTouchesTheGivenRolesLocallyAndRemotely(): void
+    {
+        $edit = (new Credential())->setRole('ROLE_ORDER_EDIT');
+        $other = (new Credential())->setRole('ROLE_ORDER_OTHER');
+        $group = new Group();
+
+        $this->client->expects($this->never())->method('toggleGroup');
+        $this->client->expects($this->never())->method('toggleSection');
+        $remote = [];
+        $this->client->expects($this->exactly(4))->method('toggleCredential')->willReturnCallback(
+            function (Credential $credential, Group $g, bool $check) use (&$remote, $group): void {
+                $this->assertSame($group, $g);
+                $remote[] = $credential->getRole() . ':' . ($check ? '1' : '0');
+            },
+        );
+
+        $this->service->toggleGroup($group, true, [$edit, $other]);
+        $this->service->toggleSection('ORDER', $group, false, [$edit, $other]);
+
+        $this->assertSame(
+            ['ROLE_ORDER_EDIT:1', 'ROLE_ORDER_OTHER:1', 'ROLE_ORDER_EDIT:0', 'ROLE_ORDER_OTHER:0'],
+            $remote,
+        );
+        $this->assertCacheWasReset();
+    }
+
     public function testAllowStatusResetsCache(): void
     {
         $this->service->allowStatus((new Credential())->setRole('ROLE_X'), new Group(), false);

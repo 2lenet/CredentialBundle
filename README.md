@@ -55,3 +55,5 @@ To use a different locale, override the keys in your own translation file under 
 
 - [List of available commands](docs/commands.md)
 - [Remote repository integration](docs/remote_repository.md)
+- [Who can change what (delegation, protected roles)](docs/delegation.md)
+- [Two-factor authentication](docs/two_factor.md)

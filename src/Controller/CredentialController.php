@@ -5,6 +5,7 @@ namespace Lle\CredentialBundle\Controller;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
 use Lle\CredentialBundle\Service\CredentialService;
+use Lle\CredentialBundle\Service\GrantPolicy;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,6 +21,7 @@ class CredentialController extends AbstractController
 
     public function __construct(
         protected CredentialService $credentialService,
+        protected GrantPolicy $grantPolicy,
     ) {
     }
 
@@ -28,8 +30,11 @@ class CredentialController extends AbstractController
     public function toggleGroup(Request $request, Group $group, bool $check): JsonResponse
     {
         $this->guard($request, $group);
+        // a user who cannot grant every role only changes the ones they can
+        $scope = $this->grantPolicy->restrictAll();
+        $this->denyUnless($scope !== []);
 
-        $this->credentialService->toggleGroup($group, $check);
+        $this->credentialService->toggleGroup($group, $check, $scope);
 
         return new JsonResponse();
     }
@@ -39,8 +44,10 @@ class CredentialController extends AbstractController
     public function toggleSection(Request $request, string $section, Group $group, bool $check): JsonResponse
     {
         $this->guard($request, $group);
+        $scope = $this->grantPolicy->restrictSection($section);
+        $this->denyUnless($scope !== []);
 
-        $this->credentialService->toggleSection($section, $group, $check);
+        $this->credentialService->toggleSection($section, $group, $check, $scope);
 
         return new JsonResponse();
     }
@@ -50,6 +57,7 @@ class CredentialController extends AbstractController
     public function toggleCredential(Request $request, Credential $credential, Group $group, bool $check): JsonResponse
     {
         $this->guard($request, $group, $credential);
+        $this->denyUnless($this->grantPolicy->canGrant($credential->getRole()));
 
         $this->credentialService->toggleCredential($credential, $group, $check);
 
@@ -61,6 +69,7 @@ class CredentialController extends AbstractController
     public function allowStatus(Request $request, Credential $credential, Group $group, bool $check): JsonResponse
     {
         $this->guard($request, $group, $credential);
+        $this->denyUnless($this->grantPolicy->canGrant($credential->getRole()));
 
         $this->credentialService->allowStatus($credential, $group, $check);
 
@@ -72,6 +81,7 @@ class CredentialController extends AbstractController
     public function allowForStatus(Request $request, Credential $credential, Group $group, string $status, bool $check): JsonResponse
     {
         $this->guard($request, $group, $credential);
+        $this->denyUnless($this->grantPolicy->canGrant($credential->getRole()));
 
         if (!in_array($status, $credential->getStatusList() ?? [], true)) {
             throw new NotFoundHttpException('Unknown status for this credential.');
@@ -85,7 +95,7 @@ class CredentialController extends AbstractController
     /**
      * Checks the CSRF token, then that the target is one the admin page actually offers:
      * an active group other than SUPER_ADMIN that the user is allowed to manage,
-     * and a visible credential.
+     * and a visible credential. Whether the roles concerned may be granted is checked by the action.
      */
     private function guard(Request $request, Group $group, ?Credential $credential = null): void
     {
@@ -97,13 +107,17 @@ class CredentialController extends AbstractController
             throw new NotFoundHttpException('Unknown group.');
         }
 
-        $requiredRole = $group->getRequiredRole();
-        if ($requiredRole !== null && $requiredRole !== '') {
-            $this->denyAccessUnlessGranted($requiredRole);
-        }
+        $this->denyUnless($this->grantPolicy->canManageGroup($group));
 
         if ($credential !== null && $credential->isVisible() !== true) {
             throw new NotFoundHttpException('Unknown credential.');
+        }
+    }
+
+    private function denyUnless(bool $allowed): void
+    {
+        if (!$allowed) {
+            throw $this->createAccessDeniedException('You are not allowed to change these rights.');
         }
     }
 }

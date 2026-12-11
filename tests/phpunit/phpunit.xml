@@ -9,6 +9,10 @@
          beStrictAboutOutputDuringTests="true"
          failOnRisky="true"
          failOnWarning="true">
+    <php>
+        <!-- each functional test boots a kernel with its own compiled container -->
+        <ini name="memory_limit" value="512M"/>
+    </php>
     <testsuites>
         <testsuite name="default">
             <directory>./</directory>

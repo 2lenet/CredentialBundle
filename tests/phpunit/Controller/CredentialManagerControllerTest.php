@@ -6,8 +6,11 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Lle\CredentialBundle\Controller\CredentialManagerController;
 use Lle\CredentialBundle\Entity\Credential;
+use Lle\CredentialBundle\Repository\CredentialRepository;
+use Lle\CredentialBundle\Service\GrantPolicy;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 
 class CredentialManagerControllerTest extends TestCase
 {
@@ -24,7 +27,11 @@ class CredentialManagerControllerTest extends TestCase
         $em = $this->createMock(EntityManagerInterface::class);
         $em->method('getRepository')->willReturn($repository);
 
-        $sections = (new CredentialManagerController($em, new ParameterBag()))->getCredentialsBySections();
+        $sections = (new CredentialManagerController(
+            $em,
+            new ParameterBag(),
+            new GrantPolicy($this->createMock(AuthorizationCheckerInterface::class), $this->createMock(CredentialRepository::class)),
+        ))->getCredentialsBySections();
 
         $this->assertSame(['ORDER', 'Others'], array_keys($sections));
         $this->assertCount(2, $sections['ORDER']);

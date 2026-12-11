@@ -32,20 +32,26 @@ class CredentialService
      * @throws RemoteApiException
      * @throws ConfigurationClientUrlNotDefinedException
      * @throws ConfigurationProjectCodeNotDefinedException
+     *
+     * @param list<Credential>|null $only restricts the change to these credentials (null: all of them)
      */
-    public function toggleGroup(Group $group, bool $check): void
+    public function toggleGroup(Group $group, bool $check, ?array $only = null): void
     {
-        $credentials = $this->em->getRepository(Credential::class)->findAll();
-        $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy(['groupe' => $group]);
+        $credentials = $only ?? $this->em->getRepository(Credential::class)->findAll();
+        $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy(
+            $only === null ? ['groupe' => $group] : ['groupe' => $group, 'credential' => $only],
+        );
 
         $this->createMissingGroupCredentials($groupCredentials, $credentials, $group);
         $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
         // the local change is committed: purge before the remote call, which may throw
         $this->rightsCache->reset();
-        $this->logChange('toggle_group', $group, $check, $changes);
+        $this->logChange('toggle_group', $group, $check, $changes, $only === null ? [] : ['restricted' => true]);
 
-        $this->callRemote('toggle_group', $group, fn() => $this->client->toggleGroup($group, $check));
+        $this->callRemote('toggle_group', $group, $only === null
+            ? fn() => $this->client->toggleGroup($group, $check)
+            : fn() => $this->toggleEachRemotely($only, $group, $check));
     }
 
     /**
@@ -53,10 +59,12 @@ class CredentialService
      * @throws RemoteApiException
      * @throws ConfigurationClientUrlNotDefinedException
      * @throws ConfigurationProjectCodeNotDefinedException
+     *
+     * @param list<Credential>|null $only restricts the change to these credentials (null: the whole section)
      */
-    public function toggleSection(string $section, Group $group, bool $check): void
+    public function toggleSection(string $section, Group $group, bool $check, ?array $only = null): void
     {
-        $credentials = $this->em->getRepository(Credential::class)->findBy([
+        $credentials = $only ?? $this->em->getRepository(Credential::class)->findBy([
             'section' => $section
         ]);
         $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy([
@@ -69,9 +77,11 @@ class CredentialService
 
         // the local change is committed: purge before the remote call, which may throw
         $this->rightsCache->reset();
-        $this->logChange('toggle_section', $group, $check, $changes, ['section' => $section]);
+        $this->logChange('toggle_section', $group, $check, $changes, ['section' => $section, 'restricted' => $only !== null]);
 
-        $this->callRemote('toggle_section', $group, fn() => $this->client->toggleSection($section, $group, $check));
+        $this->callRemote('toggle_section', $group, $only === null
+            ? fn() => $this->client->toggleSection($section, $group, $check)
+            : fn() => $this->toggleEachRemotely($only, $group, $check));
     }
 
     /**
@@ -160,6 +170,18 @@ class CredentialService
             $group,
             fn() => $this->client->allowForStatus($credential, $group, $status, $check),
         );
+    }
+
+    /**
+     * The remote repository has no endpoint for "these roles only": one call per role instead of the bulk one.
+     *
+     * @param list<Credential> $credentials
+     */
+    private function toggleEachRemotely(array $credentials, Group $group, bool $check): void
+    {
+        foreach ($credentials as $credential) {
+            $this->client->toggleCredential($credential, $group, $check);
+        }
     }
 
     /**

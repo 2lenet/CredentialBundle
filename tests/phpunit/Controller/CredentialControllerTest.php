@@ -6,7 +6,9 @@ use Lle\CredentialBundle\Controller\CredentialController;
 use Lle\CredentialBundle\Controller\LoadCredentialController;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
+use Lle\CredentialBundle\Repository\CredentialRepository;
 use Lle\CredentialBundle\Service\CredentialService;
+use Lle\CredentialBundle\Service\GrantPolicy;
 use Lle\CredentialBundle\Service\LoadCredentialService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -88,7 +90,7 @@ class CredentialControllerTest extends TestCase
         $service = $this->createMock(LoadCredentialService::class);
         $service->expects($this->never())->method('load');
         $controller = new LoadCredentialController($service);
-        $controller->setContainer($this->makeContainer());
+        $controller->setContainer($this->makeContainer($this->createMock(AuthorizationCheckerInterface::class)));
 
         $this->expectException(AccessDeniedException::class);
 
@@ -213,13 +215,21 @@ class CredentialControllerTest extends TestCase
 
     private function makeController(CredentialService $service, bool $granted = true): CredentialController
     {
-        $controller = new CredentialController($service);
-        $controller->setContainer($this->makeContainer($granted));
+        $checker = $this->createMock(AuthorizationCheckerInterface::class);
+        $checker->method('isGranted')->willReturn($granted);
+
+        // older versions of the ORM declare no return type: a mock would answer null
+        $repository = $this->createMock(CredentialRepository::class);
+        $repository->method('findAll')->willReturn([]);
+        $repository->method('findBy')->willReturn([]);
+
+        $controller = new CredentialController($service, new GrantPolicy($checker, $repository));
+        $controller->setContainer($this->makeContainer($checker));
 
         return $controller;
     }
 
-    private function makeContainer(bool $granted = true): Container
+    private function makeContainer(AuthorizationCheckerInterface $checker): Container
     {
         $manager = $this->createMock(CsrfTokenManagerInterface::class);
         $manager->method('isTokenValid')->willReturnCallback(
@@ -230,8 +240,6 @@ class CredentialControllerTest extends TestCase
         $container = new Container();
         $container->set('security.csrf.token_manager', $manager);
 
-        $checker = $this->createMock(AuthorizationCheckerInterface::class);
-        $checker->method('isGranted')->willReturn($granted);
         $container->set('security.authorization_checker', $checker);
 
         return $container;
