@@ -56,6 +56,8 @@ class LoadCredentialServiceTest extends TestCase
         $queryBuilder->method('getQuery')->willReturn($query);
         $repository = $this->createMock(EntityRepository::class);
         $repository->method('createQueryBuilder')->willReturn($queryBuilder);
+        // older versions of the ORM declare no return type: a mock would answer null
+        $repository->method('findBy')->willReturn([]);
 
         $this->em = $this->createMock(EntityManagerInterface::class);
         $this->em->method('getRepository')->willReturn($repository);
@@ -172,6 +174,7 @@ class LoadCredentialServiceTest extends TestCase
         $this->em = $this->createMock(EntityManagerInterface::class);
         $this->em->method('getConnection')->willReturn($this->makeFailingConnection());
         $repository = $this->createMock(EntityRepository::class);
+        $repository->method('findBy')->willReturn([]);
         $repository->method('createQueryBuilder')->willThrowException(new \RuntimeException('database error'));
         $this->em->method('getRepository')->willReturn($repository);
 
