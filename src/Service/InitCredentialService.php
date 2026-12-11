@@ -9,7 +9,6 @@ use Lle\CredentialBundle\Entity\GroupCredential;
 use Lle\CredentialBundle\Exception\ConfigurationClientUrlNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
-use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Lle\CredentialBundle\Exception\RemoteApiException;
@@ -25,7 +24,7 @@ class InitCredentialService
         protected EntityManagerInterface $em,
         protected NormalizerInterface $normalizer,
         protected ClientService $client,
-        protected CacheItemPoolInterface $cache,
+        protected RightsCache $rightsCache,
         protected TranslatorInterface $translator,
     ) {
     }
@@ -55,6 +54,6 @@ class InitCredentialService
 
         $this->client->init($data);
 
-        $this->resetCache();
+        $this->rightsCache->reset();
     }
 }

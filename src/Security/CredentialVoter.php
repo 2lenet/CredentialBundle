@@ -3,8 +3,10 @@
 namespace Lle\CredentialBundle\Security;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Lle\CredentialBundle\Contracts\StatusPropertyInterface;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\GroupCredential;
+use Lle\CredentialBundle\Service\RightsCache;
 use Psr\Cache\CacheItemPoolInterface;
 use Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
@@ -15,9 +17,10 @@ use Symfony\Contracts\Service\ResetInterface;
 
 class CredentialVoter extends Voter implements ResetInterface
 {
-    public const CACHE_KEY_GROUP_RIGHTS = 'group_credentials';
-    public const CACHE_KEY_ROLES = 'all_credentials';
-    public const CACHE_KEY_VERSION = 'credentials_version';
+    // the entries belong to RightsCache, which is the one invalidating them
+    public const CACHE_KEY_GROUP_RIGHTS = RightsCache::KEY_GROUP_RIGHTS;
+    public const CACHE_KEY_ROLES = RightsCache::KEY_ROLES;
+    public const CACHE_KEY_VERSION = RightsCache::KEY_VERSION;
 
     private bool $checked = true;
 
@@ -119,7 +122,7 @@ class CredentialVoter extends Voter implements ResetInterface
         $this->refreshIfStale();
 
         // vote on every role in database
-        return in_array($attribute, $this->roles);
+        return in_array($attribute, $this->roles, true);
     }
 
     protected function voteOnAttribute(
@@ -144,12 +147,13 @@ class CredentialVoter extends Voter implements ResetInterface
         $roles = $user->getRoles();
 
         // ROLE_SUPER_ADMIN can do anything! The power!
-        if (in_array('ROLE_SUPER_ADMIN', $roles)) {
+        if (in_array('ROLE_SUPER_ADMIN', $roles, true)) {
             return true;
         }
 
         foreach ($roles as $role) {
-            $groupName = str_replace("ROLE_", "", $role);
+            // only the prefix is removed: ROLE_ROLE_X is the group "ROLE_X", not "X"
+            $groupName = str_starts_with($role, 'ROLE_') ? substr($role, strlen('ROLE_')) : $role;
 
             if ($this->getVote($attribute, $subject, $groupName)) {
                 return true;
@@ -161,24 +165,28 @@ class CredentialVoter extends Voter implements ResetInterface
 
     public function getVote(?string $attribute, mixed $subject, ?string $groupName): bool
     {
-        if (
-            isset($this->groupRights[$groupName]) && array_key_exists(
-                (string)$attribute,
-                $this->groupRights[$groupName]
-            )
-        ) {
-            $credential = $this->groupRights[$groupName][$attribute];
-
-            if ($subject && $credential["listeStatus"] && $credential["statusAllowed"]) {
-                $statusPropertyValue = $subject->getStatusPropertyValue();
-                $attribute .= "_" . strtoupper($statusPropertyValue);
-
-                return isset($this->groupRights[$groupName][$attribute]);
-            }
+        if ($attribute === null || $groupName === null) {
+            return false;
         }
 
-        return
-            isset($this->groupRights[$groupName])
-            && array_key_exists((string)$attribute, $this->groupRights[$groupName]);
+        $rights = $this->groupRights[$groupName] ?? [];
+        if (!array_key_exists($attribute, $rights)) {
+            return false;
+        }
+
+        $credential = $rights[$attribute];
+
+        if ($subject && $credential["listeStatus"] && $credential["statusAllowed"]) {
+            // the right depends on the status of the subject: a subject without status cannot satisfy it
+            if (!$subject instanceof StatusPropertyInterface) {
+                return false;
+            }
+
+            $statusPropertyValue = $subject->getStatusPropertyValue();
+
+            return array_key_exists($attribute . "_" . strtoupper($statusPropertyValue), $rights);
+        }
+
+        return true;
     }
 }

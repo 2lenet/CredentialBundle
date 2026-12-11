@@ -6,6 +6,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
 use Lle\CredentialBundle\Entity\GroupCredential;
+use Lle\CredentialBundle\Service\GrantPolicy;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,6 +18,7 @@ class CredentialManagerController extends AbstractController
     public function __construct(
         protected EntityManagerInterface $em,
         protected ParameterBagInterface $parameterBag,
+        protected GrantPolicy $grantPolicy,
     ) {
     }
 
@@ -24,7 +26,11 @@ class CredentialManagerController extends AbstractController
     #[Route('/', name: 'admin_credential')]
     public function indexAction(): Response
     {
-        $groups = $this->em->getRepository(Group::class)->findActiveExceptSuperAdmin();
+        // only the groups the user is allowed to manage
+        $groups = array_values(array_filter(
+            $this->em->getRepository(Group::class)->findActiveExceptSuperAdmin(),
+            fn(Group $group): bool => $this->grantPolicy->canManageGroup($group),
+        ));
         $groupCredentials = $this->em->getRepository(GroupCredential::class)->findAll();
 
         $actives = [];
@@ -52,12 +58,24 @@ class CredentialManagerController extends AbstractController
             $url = $clientPublicUrl . '/project/project/redirect-to-show/' . $projectCode . '#matrice';
         }
 
+        // only the roles the user could grant: nothing is displayed that they cannot change
+        $credentialsBySections = [];
+        foreach ($this->getCredentialsBySections() as $section => $credentials) {
+            $credentials = array_values(array_filter(
+                $credentials,
+                fn(Credential $credential): bool => $this->grantPolicy->canGrant($credential->getRole()),
+            ));
+            if ($credentials !== []) {
+                $credentialsBySections[$section] = $credentials;
+            }
+        }
+
         return $this->render(
             '@LleCredential/credential/index.html.twig',
             [
                 'canLoad' => $clientUrl && $projectCode,
                 'url' => $url,
-                'credentialsBySections' => $this->getCredentialsBySections(),
+                'credentialsBySections' => $credentialsBySections,
                 'groups' => $groups,
                 'actives' => $actives,
                 'statusAllowed' => $statusAllowed,

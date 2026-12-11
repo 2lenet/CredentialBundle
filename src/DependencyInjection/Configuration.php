@@ -25,6 +25,11 @@ class Configuration implements ConfigurationInterface
                 ->scalarNode('project_token')
                     ->defaultNull()
                 ->end()
+                ->arrayNode('protected_roles')
+                    ->info('Roles only ROLE_SUPER_ADMIN may grant or revoke from the admin page (fnmatch patterns). Use [] to disable.')
+                    ->defaultValue(['ROLE_ADMIN_DROITS', 'ROLE_CREDENTIAL_ACTION_*'])
+                    ->scalarPrototype()->cannotBeEmpty()->end()
+                ->end()
             ->end();
 
         return $treeBuilder;

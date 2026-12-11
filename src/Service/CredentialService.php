@@ -12,6 +12,8 @@ use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Factory\GroupCredentialFactory;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
+use Lle\CredentialBundle\Exception\CredentialException;
 
 class CredentialService
 {
@@ -20,6 +22,8 @@ class CredentialService
         protected GroupCredentialFactory $groupCredentialFactory,
         protected CredentialFactory $credentialFactory,
         protected ClientService $client,
+        protected RightsCache $rightsCache,
+        protected ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -28,16 +32,26 @@ class CredentialService
      * @throws RemoteApiException
      * @throws ConfigurationClientUrlNotDefinedException
      * @throws ConfigurationProjectCodeNotDefinedException
+     *
+     * @param list<Credential>|null $only restricts the change to these credentials (null: all of them)
      */
-    public function toggleGroup(Group $group, bool $check): void
+    public function toggleGroup(Group $group, bool $check, ?array $only = null): void
     {
-        $credentials = $this->em->getRepository(Credential::class)->findAll();
-        $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy(['groupe' => $group]);
+        $credentials = $only ?? $this->em->getRepository(Credential::class)->findAll();
+        $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy(
+            $only === null ? ['groupe' => $group] : ['groupe' => $group, 'credential' => $only],
+        );
 
         $this->createMissingGroupCredentials($groupCredentials, $credentials, $group);
-        $this->checkGroupCredentials($groupCredentials, $check);
+        $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
-        $this->client->toggleGroup($group, $check);
+        // the local change is committed: purge before the remote call, which may throw
+        $this->rightsCache->reset();
+        $this->logChange('toggle_group', $group, $check, $changes, $only === null ? [] : ['restricted' => true]);
+
+        $this->callRemote('toggle_group', $group, $only === null
+            ? fn() => $this->client->toggleGroup($group, $check)
+            : fn() => $this->toggleEachRemotely($only, $group, $check));
     }
 
     /**
@@ -45,10 +59,12 @@ class CredentialService
      * @throws RemoteApiException
      * @throws ConfigurationClientUrlNotDefinedException
      * @throws ConfigurationProjectCodeNotDefinedException
+     *
+     * @param list<Credential>|null $only restricts the change to these credentials (null: the whole section)
      */
-    public function toggleSection(string $section, Group $group, bool $check): void
+    public function toggleSection(string $section, Group $group, bool $check, ?array $only = null): void
     {
-        $credentials = $this->em->getRepository(Credential::class)->findBy([
+        $credentials = $only ?? $this->em->getRepository(Credential::class)->findBy([
             'section' => $section
         ]);
         $groupCredentials = $this->em->getRepository(GroupCredential::class)->findBy([
@@ -57,9 +73,15 @@ class CredentialService
         ]);
 
         $this->createMissingGroupCredentials($groupCredentials, $credentials, $group);
-        $this->checkGroupCredentials($groupCredentials, $check);
+        $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
-        $this->client->toggleSection($section, $group, $check);
+        // the local change is committed: purge before the remote call, which may throw
+        $this->rightsCache->reset();
+        $this->logChange('toggle_section', $group, $check, $changes, ['section' => $section, 'restricted' => $only !== null]);
+
+        $this->callRemote('toggle_section', $group, $only === null
+            ? fn() => $this->client->toggleSection($section, $group, $check)
+            : fn() => $this->toggleEachRemotely($only, $group, $check));
     }
 
     /**
@@ -76,9 +98,13 @@ class CredentialService
         ]);
 
         $this->createMissingGroupCredentials($groupCredentials, [$credential], $group);
-        $this->checkGroupCredentials($groupCredentials, $check);
+        $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
-        $this->client->toggleCredential($credential, $group, $check);
+        // the local change is committed: purge before the remote call, which may throw
+        $this->rightsCache->reset();
+        $this->logChange('toggle_credential', $group, $check, $changes);
+
+        $this->callRemote('toggle_credential', $group, fn() => $this->client->toggleCredential($credential, $group, $check));
     }
 
     /**
@@ -95,9 +121,13 @@ class CredentialService
         ]);
 
         $this->createMissingGroupCredentials($groupCredentials, [$credential], $group);
-        $this->allowStatusGroupCredentials($groupCredentials, $check);
+        $changes = $this->allowStatusGroupCredentials($groupCredentials, $check);
 
-        $this->client->allowStatus($credential, $group, $check);
+        // the local change is committed: purge before the remote call, which may throw
+        $this->rightsCache->reset();
+        $this->logChange('allow_status', $group, $check, $changes, ['field' => 'statusAllowed']);
+
+        $this->callRemote('allow_status', $group, fn() => $this->client->allowStatus($credential, $group, $check));
     }
 
     /**
@@ -129,9 +159,29 @@ class CredentialService
         ]);
 
         $this->createMissingGroupCredentials($groupCredentials, [$credentialForStatus], $group);
-        $this->checkGroupCredentials($groupCredentials, $check);
+        $changes = $this->checkGroupCredentials($groupCredentials, $check);
 
-        $this->client->allowForStatus($credential, $group, $status, $check);
+        // the local change is committed: purge before the remote call, which may throw
+        $this->rightsCache->reset();
+        $this->logChange('allow_for_status', $group, $check, $changes, ['status' => $status]);
+
+        $this->callRemote(
+            'allow_for_status',
+            $group,
+            fn() => $this->client->allowForStatus($credential, $group, $status, $check),
+        );
+    }
+
+    /**
+     * The remote repository has no endpoint for "these roles only": one call per role instead of the bulk one.
+     *
+     * @param list<Credential> $credentials
+     */
+    private function toggleEachRemotely(array $credentials, Group $group, bool $check): void
+    {
+        foreach ($credentials as $credential) {
+            $this->client->toggleCredential($credential, $group, $check);
+        }
     }
 
     /**
@@ -142,7 +192,7 @@ class CredentialService
     {
         $existingsGroupCredentials = [];
         foreach ($groupCredentials as $groupCredential) {
-            $existingsGroupCredentials[$groupCredential->getCredential()?->getRole()] = $groupCredential;
+            $existingsGroupCredentials[(string) $groupCredential->getCredential()?->getRole()] = $groupCredential;
         }
 
         foreach ($credentials as $credential) {
@@ -151,7 +201,7 @@ class CredentialService
 
                 $this->em->persist($groupCredential);
 
-                $groupCredentials[$credential->getRole()] = $groupCredential;
+                $groupCredentials[(string) $credential->getRole()] = $groupCredential;
             }
         }
 
@@ -160,25 +210,88 @@ class CredentialService
 
     /**
      * @param GroupCredential[] $groupCredentials
+     *
+     * @return array<string, array{bool, bool}> role => [old value, new value], only for what actually changed
      */
-    public function checkGroupCredentials(array $groupCredentials, bool $check): void
+    public function checkGroupCredentials(array $groupCredentials, bool $check): array
     {
+        $changes = [];
         foreach ($groupCredentials as $groupCredential) {
+            $old = (bool) $groupCredential->isAllowed();
+            if ($old !== $check) {
+                $changes[(string) $groupCredential->getCredential()?->getRole()] = [$old, $check];
+            }
             $groupCredential->setAllowed($check);
         }
 
         $this->em->flush();
+
+        return $changes;
     }
 
     /**
      * @param GroupCredential[] $groupCredentials
+     *
+     * @return array<string, array{bool, bool}> role => [old value, new value], only for what actually changed
      */
-    public function allowStatusGroupCredentials(array $groupCredentials, bool $check): void
+    public function allowStatusGroupCredentials(array $groupCredentials, bool $check): array
     {
+        $changes = [];
         foreach ($groupCredentials as $groupCredential) {
+            $old = (bool) $groupCredential->isStatusAllowed();
+            if ($old !== $check) {
+                $changes[(string) $groupCredential->getCredential()?->getRole()] = [$old, $check];
+            }
             $groupCredential->setStatusAllowed($check);
         }
 
         $this->em->flush();
+
+        return $changes;
+    }
+
+    /**
+     * Local audit trail of the rights changes (who, which group, which roles, old and new value).
+     *
+     * @param array<string, array{bool, bool}> $changes
+     * @param array<string, mixed> $context
+     */
+    private function logChange(string $action, Group $group, bool $check, array $changes, array $context = []): void
+    {
+        $actor = $this->client->getActorHeaders();
+
+        $this->logger?->info('Credential rights changed.', [
+            'action' => $action,
+            'group' => $group->getName(),
+            'requested' => $check,
+            'changed' => count($changes),
+            'roles' => array_map(fn(array $change): string => ($change[0] ? 'true' : 'false') . ' -> ' . ($change[1] ? 'true' : 'false'), $changes),
+            'actor' => $actor['X-Credential-Actor'] ?? null,
+            'ip' => $actor['X-Credential-Actor-Ip'] ?? null,
+            ...$context,
+        ]);
+    }
+
+    /**
+     * The local change is already committed when the remote call fails: leave a trace so that the
+     * drift between the local matrix and the remote repository can be detected.
+     *
+     * @param callable(): void $call
+     *
+     * @throws CredentialException
+     */
+    private function callRemote(string $action, Group $group, callable $call): void
+    {
+        try {
+            $call();
+        } catch (CredentialException $e) {
+            $this->logger?->warning('Credential rights change not synchronized with the remote repository.', [
+                'action' => $action,
+                'group' => $group->getName(),
+                'error' => $e->getMessage(),
+            ]);
+
+            throw $e;
+        }
     }
 }

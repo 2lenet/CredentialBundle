@@ -23,10 +23,10 @@ class GroupFactory
         }
 
         $group
-            ->setLabel($groupArray['label'])
-            ->setIsRole($groupArray['isRole'])
-            ->setActive($groupArray['active'])
-            ->setRequiredRole($groupArray['requiredRole'])
+            ->setLabel($groupArray['label'] ?? null)
+            ->setIsRole($groupArray['isRole'] ?? false)
+            ->setActive($groupArray['active'] ?? true)
+            ->setRequiredRole($groupArray['requiredRole'] ?? '')
             ->setRank($groupArray['rank'] ?? $this->getRank());
 
         return $group;

@@ -1,0 +1,207 @@
+<?php
+
+namespace Lle\CredentialBundle\Tests\Service;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\EntityRepository;
+use Doctrine\ORM\QueryBuilder;
+use Doctrine\ORM\Query;
+use Lle\CredentialBundle\EventListener\GroupListener;
+use Lle\CredentialBundle\Exception\RemoteApiException;
+use Lle\CredentialBundle\Factory\CredentialFactory;
+use Lle\CredentialBundle\Factory\GroupCredentialFactory;
+use Lle\CredentialBundle\Factory\GroupFactory;
+use Lle\CredentialBundle\Security\CredentialVoter;
+use Lle\CredentialBundle\Service\ClientService;
+use Lle\CredentialBundle\Service\LoadCredentialService;
+use Lle\CredentialBundle\Service\RightsCache;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+
+class LoadCredentialServiceTest extends TestCase
+{
+    private ArrayAdapter $cache;
+
+    private EntityManagerInterface&MockObject $em;
+
+    private ClientService&MockObject $client;
+
+    private ?LoggerInterface $logger = null;
+
+    /** @var list<string> */
+    private array $events = [];
+
+    protected function setUp(): void
+    {
+        $this->events = [];
+        $this->cache = new ArrayAdapter();
+        $version = $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION);
+        $version->set('v1');
+        $this->cache->save($version);
+
+        $query = $this->createMock(Query::class);
+        $query->method('execute')->willReturnCallback(function (): int {
+            $this->events[] = 'delete';
+
+            return 0;
+        });
+        $queryBuilder = $this->createMock(QueryBuilder::class);
+        $queryBuilder->method('delete')->willReturnSelf();
+        $queryBuilder->method('getQuery')->willReturn($query);
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('createQueryBuilder')->willReturn($queryBuilder);
+        // older versions of the ORM declare no return type: a mock would answer null
+        $repository->method('findBy')->willReturn([]);
+
+        $this->em = $this->createMock(EntityManagerInterface::class);
+        $this->em->method('getRepository')->willReturn($repository);
+        $this->em->method('flush')->willReturnCallback(function (): void {
+            $this->events[] = 'flush';
+        });
+        $connection = $this->createMock(Connection::class);
+        $connection->method('beginTransaction')->willReturnCallback(function (): bool {
+            $this->events[] = 'begin';
+            // the cache must still be untouched while the transaction is open
+            $this->assertSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+
+            return true;
+        });
+        $connection->method('commit')->willReturnCallback(function (): bool {
+            $this->events[] = 'commit';
+
+            return true;
+        });
+        $connection->method('rollBack')->willReturnCallback(function (): bool {
+            $this->events[] = 'rollback';
+
+            return true;
+        });
+        $this->em->method('getConnection')->willReturn($connection);
+
+        $this->client = $this->createMock(ClientService::class);
+    }
+
+    private function makeService(): LoadCredentialService
+    {
+        return new LoadCredentialService(
+            $this->createMock(ParameterBagInterface::class),
+            $this->em,
+            new RightsCache($this->cache),
+            $this->createMock(CredentialFactory::class),
+            $this->createMock(GroupFactory::class),
+            $this->createMock(GroupCredentialFactory::class),
+            $this->client,
+            $this->createMock(TranslatorInterface::class),
+            $this->createMock(GroupListener::class),
+            $this->logger,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{array}>
+     */
+    public static function invalidResponses(): iterable
+    {
+        yield 'no groups key' => [['credentials' => [], 'group_credentials' => []]];
+        yield 'groups not an array' => [['credentials' => [], 'groups' => 'x', 'group_credentials' => []]];
+        yield 'credential without role' => [
+            ['credentials' => [['label' => 'x']], 'groups' => [], 'group_credentials' => []],
+        ];
+        yield 'group without name' => [
+            ['credentials' => [], 'groups' => [['label' => 'x']], 'group_credentials' => []],
+        ];
+        yield 'group credential without credential' => [
+            ['credentials' => [], 'groups' => [], 'group_credentials' => [['group' => 'A']]],
+        ];
+        yield 'empty response' => [[]];
+    }
+
+    #[DataProvider('invalidResponses')]
+    public function testInvalidResponseLeavesDatabaseAndCacheUntouched(array $response): void
+    {
+        $this->client->method('load')->willReturn($response);
+
+        try {
+            $this->makeService()->load();
+            $this->fail('RemoteApiException expected');
+        } catch (RemoteApiException) {
+        }
+
+        $this->assertSame([], $this->events, 'nothing must be deleted or written');
+        $this->assertSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+    }
+
+    public function testValidResponseReplacesDataInOneTransactionThenResetsCache(): void
+    {
+        $this->client->method('load')->willReturn([
+            'credentials' => [['role' => 'ROLE_A_B']],
+            'groups' => [['name' => 'A']],
+            'group_credentials' => [['group' => 'A', 'credential' => 'ROLE_A_B']],
+        ]);
+
+        $this->makeService()->load();
+
+        $this->assertSame(['begin', 'delete', 'delete', 'flush', 'flush', 'flush', 'commit'], $this->events);
+        $this->assertNotSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+    }
+
+    public function testAppliedChangesAreLogged(): void
+    {
+        $this->client->method('load')->willReturn(['credentials' => [], 'groups' => [], 'group_credentials' => []]);
+        $logger = $this->createMock(LoggerInterface::class);
+        $this->logger = $logger;
+        $logger->expects($this->once())->method('warning')->with(
+            $this->stringContains('remote repository'),
+            $this->equalTo(['granted' => 0, 'revoked' => 0, 'total' => 0]),
+        );
+
+        $this->makeService()->load();
+    }
+
+    public function testFailureDuringRebuildRollsBackAndDoesNotResetCache(): void
+    {
+        $this->client->method('load')->willReturn([
+            'credentials' => [['role' => 'ROLE_A_B']],
+            'groups' => [],
+            'group_credentials' => [],
+        ]);
+        $this->em = $this->createMock(EntityManagerInterface::class);
+        $this->em->method('getConnection')->willReturn($this->makeFailingConnection());
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('findBy')->willReturn([]);
+        $repository->method('createQueryBuilder')->willThrowException(new \RuntimeException('database error'));
+        $this->em->method('getRepository')->willReturn($repository);
+
+        try {
+            $this->makeService()->load();
+            $this->fail('RuntimeException expected');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame(['begin', 'rollback'], $this->events);
+        $this->assertSame('v1', $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION)->get());
+    }
+
+    private function makeFailingConnection(): Connection
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('beginTransaction')->willReturnCallback(function (): bool {
+            $this->events[] = 'begin';
+
+            return true;
+        });
+        $connection->method('rollBack')->willReturnCallback(function (): bool {
+            $this->events[] = 'rollback';
+
+            return true;
+        });
+
+        return $connection;
+    }
+}
