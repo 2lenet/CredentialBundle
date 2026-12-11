@@ -6,7 +6,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Entity\Group;
-use Lle\CredentialBundle\Entity\GroupCredential;
 use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Factory\GroupCredentialFactory;
@@ -14,6 +13,8 @@ use Lle\CredentialBundle\Security\CredentialVoter;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\CredentialService;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Lle\CredentialBundle\Entity\GroupCredential;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 class CredentialServiceTest extends TestCase
@@ -23,6 +24,11 @@ class CredentialServiceTest extends TestCase
     private ClientService $client;
 
     private CredentialService $service;
+
+    private LoggerInterface $logger;
+
+    /** @var GroupCredential[] */
+    private array $groupCredentials = [];
 
     protected function setUp(): void
     {
@@ -37,7 +43,7 @@ class CredentialServiceTest extends TestCase
         $this->cache->save($version);
 
         $repository = $this->createMock(EntityRepository::class);
-        $repository->method('findBy')->willReturn([]);
+        $repository->method('findBy')->willReturnCallback(fn(): array => $this->groupCredentials);
         $repository->method('findAll')->willReturn([]);
         $repository->method('findOneBy')->willReturn(null);
 
@@ -45,6 +51,11 @@ class CredentialServiceTest extends TestCase
         $em->method('getRepository')->willReturn($repository);
 
         $this->client = $this->createMock(ClientService::class);
+        $this->client->method('getActorHeaders')->willReturn([
+            'X-Credential-Actor' => 'alice',
+            'X-Credential-Actor-Ip' => '10.0.0.1',
+        ]);
+        $this->logger = $this->createMock(LoggerInterface::class);
 
         $groupCredentialFactory = $this->createMock(GroupCredentialFactory::class);
         $groupCredentialFactory->method('create')->willReturn(new GroupCredential());
@@ -55,6 +66,7 @@ class CredentialServiceTest extends TestCase
             $this->createMock(CredentialFactory::class),
             $this->client,
             $this->cache,
+            $this->logger,
         );
     }
 
@@ -104,5 +116,64 @@ class CredentialServiceTest extends TestCase
         }
 
         $this->assertCacheWasReset();
+    }
+
+    private function groupCredential(string $role, bool $allowed): GroupCredential
+    {
+        return (new GroupCredential())
+            ->setCredential((new Credential())->setRole($role))
+            ->setAllowed($allowed);
+    }
+
+    public function testChangeIsLoggedWithActorGroupRoleAndOldAndNewValue(): void
+    {
+        $this->groupCredentials = [$this->groupCredential('ROLE_X', true)];
+        $this->logger->expects($this->once())->method('info')->with(
+            'Credential rights changed.',
+            [
+                'action' => 'toggle_credential',
+                'group' => 'COMMERCIAL',
+                'requested' => false,
+                'changed' => 1,
+                'roles' => ['ROLE_X' => 'true -> false'],
+                'actor' => 'alice',
+                'ip' => '10.0.0.1',
+            ],
+        );
+
+        $this->service->toggleCredential(
+            (new Credential())->setRole('ROLE_X'),
+            (new Group())->setName('COMMERCIAL'),
+            false,
+        );
+    }
+
+    public function testOnlyRightsThatActuallyChangedAreListed(): void
+    {
+        $this->groupCredentials = [
+            $this->groupCredential('ROLE_A', true),
+            $this->groupCredential('ROLE_B', false),
+        ];
+        $this->logger->expects($this->once())->method('info')->with(
+            $this->anything(),
+            $this->callback(
+                fn(array $context): bool => $context['changed'] === 1 && array_keys($context['roles']) === ['ROLE_A']
+            ),
+        );
+
+        $this->service->toggleGroup((new Group())->setName('COMMERCIAL'), false);
+    }
+
+    public function testRemoteFailureIsLoggedAndStillPropagated(): void
+    {
+        $this->client->method('toggleCredential')->willThrowException(new RemoteApiException('boom'));
+        $this->logger->expects($this->once())->method('warning')->with(
+            $this->stringContains('not synchronized'),
+            $this->callback(fn(array $context): bool => $context['action'] === 'toggle_credential' && $context['error'] === 'boom'),
+        );
+
+        $this->expectException(RemoteApiException::class);
+
+        $this->service->toggleCredential((new Credential())->setRole('ROLE_X'), (new Group())->setName('A'), true);
     }
 }

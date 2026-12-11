@@ -35,6 +35,15 @@ lle_credential:
 - Error messages written by the remote repository are shortened and stripped of markup before being displayed;
   network errors only display a generic message (the details stay in the exception chain, for your logs).
 
+### Local audit trail
+
+Every change made from the administration page is logged locally through the application's PSR-3 logger
+(`info`, message `Credential rights changed.`), whether or not a remote repository is configured: `action`, `group`,
+`requested` value, number of rights that actually `changed`, the `roles` with their old and new value, the `actor`
+and the `ip` (when the change comes from an HTTP request). When the remote call fails after the local change was
+saved, a `warning` (`... not synchronized with the remote repository.`) is logged, so the drift can be detected.
+Route the logs of these messages to a persistent handler if you need to keep them.
+
 ## Remote configuration — optional vs required
 
 The remote configuration (`client_url`, `project_code`, `project_token`) is **optional** for most operations. The bundle behaves as follows depending on how much of it is provided:
