@@ -21,6 +21,10 @@ services:
     Lle\CredentialBundle\Service\:
         resource: '../../Service'
 
+    Lle\CredentialBundle\Service\GrantPolicy:
+        arguments:
+            $protectedRoles: '%lle_credential.protected_roles%'
+
     Lle\CredentialBundle\Factory\:
         resource: '../../Factory'
 
