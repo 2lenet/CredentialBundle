@@ -46,13 +46,16 @@ class LoadCredentialServiceTest extends TestCase
         $this->cache->save($version);
 
         $query = $this->createMock(Query::class);
+        $query->method('getArrayResult')->willReturn([]);
         $query->method('execute')->willReturnCallback(function (): int {
             $this->events[] = 'delete';
 
             return 0;
         });
         $queryBuilder = $this->createMock(QueryBuilder::class);
-        $queryBuilder->method('delete')->willReturnSelf();
+        foreach (['delete', 'select', 'join', 'where'] as $method) {
+            $queryBuilder->method($method)->willReturnSelf();
+        }
         $queryBuilder->method('getQuery')->willReturn($query);
         $repository = $this->createMock(EntityRepository::class);
         $repository->method('createQueryBuilder')->willReturn($queryBuilder);
@@ -175,7 +178,16 @@ class LoadCredentialServiceTest extends TestCase
         $this->em->method('getConnection')->willReturn($this->makeFailingConnection());
         $repository = $this->createMock(EntityRepository::class);
         $repository->method('findBy')->willReturn([]);
-        $repository->method('createQueryBuilder')->willThrowException(new \RuntimeException('database error'));
+        $failing = $this->createMock(QueryBuilder::class);
+        foreach (['select', 'join', 'where'] as $method) {
+            $failing->method($method)->willReturnSelf();
+        }
+        $read = $this->createMock(Query::class);
+        $read->method('getArrayResult')->willReturn([]);
+        $failing->method('getQuery')->willReturn($read);
+        // the read of the rights before the load works, the delete inside the transaction fails
+        $failing->method('delete')->willThrowException(new \RuntimeException('database error'));
+        $repository->method('createQueryBuilder')->willReturn($failing);
         $this->em->method('getRepository')->willReturn($repository);
 
         try {

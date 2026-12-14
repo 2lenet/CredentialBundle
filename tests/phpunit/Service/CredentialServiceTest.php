@@ -168,6 +168,25 @@ class CredentialServiceTest extends TestCase
         $this->assertCacheWasReset();
     }
 
+    public function testTheErrorMessageOfAPartialSyncNamesFewRolesButCountsThemAll(): void
+    {
+        $credentials = [];
+        for ($i = 1; $i <= 42; $i++) {
+            $credentials[] = (new Credential())->setRole('ROLE_ORDER_' . $i);
+        }
+        $this->client->method('toggleCredential')->willThrowException(new RemoteApiException('down'));
+
+        try {
+            $this->service->toggleGroup(new Group(), true, $credentials);
+            $this->fail('The remote error must be thrown.');
+        } catch (RemoteApiException $e) {
+            $this->assertStringContainsString('42 role(s) not synchronized', $e->getMessage());
+            $this->assertStringContainsString('ROLE_ORDER_5…', $e->getMessage());
+            $this->assertStringNotContainsString('ROLE_ORDER_6,', $e->getMessage());
+            $this->assertStringNotContainsString('ROLE_ORDER_42', $e->getMessage());
+        }
+    }
+
     public function testAllowStatusResetsCache(): void
     {
         $this->service->allowStatus((new Credential())->setRole('ROLE_X'), new Group(), false);

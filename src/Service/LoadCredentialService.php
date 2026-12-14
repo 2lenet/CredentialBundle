@@ -49,8 +49,6 @@ class LoadCredentialService
         $this->validate($credentials);
 
         $before = $this->allowedRights();
-        // the DQL deletes below bypass the unit of work: do not keep the entities loaded above as managed
-        $this->em->clear();
 
         // EntityManagerInterface::wrapInTransaction() does not exist on every supported doctrine/orm version
         $connection = $this->em->getConnection();
@@ -96,9 +94,19 @@ class LoadCredentialService
      */
     private function allowedRights(): array
     {
+        // plain values, no entity: nothing stays managed by the EntityManager once the DQL deletes have run
+        /** @var list<array{name: string, role: string}> $rows */
+        $rows = $this->em->getRepository(GroupCredential::class)->createQueryBuilder('gc')
+            ->select('g.name AS name', 'c.role AS role')
+            ->join('gc.groupe', 'g')
+            ->join('gc.credential', 'c')
+            ->where('gc.allowed = true')
+            ->getQuery()
+            ->getArrayResult();
+
         $rights = [];
-        foreach ($this->em->getRepository(GroupCredential::class)->findBy(['allowed' => true]) as $groupCredential) {
-            $rights[$groupCredential->getGroupe()?->getName() . '|' . $groupCredential->getCredential()?->getRole()] = true;
+        foreach ($rows as $row) {
+            $rights[$row['name'] . '|' . $row['role']] = true;
         }
 
         return $rights;

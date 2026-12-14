@@ -17,6 +17,8 @@ use Lle\CredentialBundle\Exception\CredentialException;
 
 class CredentialService
 {
+    private const int MAX_ROLES_IN_MESSAGE = 5;
+
     public function __construct(
         protected EntityManagerInterface $em,
         protected GroupCredentialFactory $groupCredentialFactory,
@@ -200,8 +202,16 @@ class CredentialService
                 'roles' => $unsynchronized,
             ]);
 
+            // the message ends up in a toast: the full list is in the log above
+            $shown = array_slice($unsynchronized, 0, self::MAX_ROLES_IN_MESSAGE);
             throw new RemoteApiException(
-                sprintf('%d role(s) not synchronized: %s. %s', count($unsynchronized), implode(', ', $unsynchronized), $first->getMessage()),
+                sprintf(
+                    '%d role(s) not synchronized: %s%s. %s',
+                    count($unsynchronized),
+                    implode(', ', $shown),
+                    count($unsynchronized) > count($shown) ? '…' : '',
+                    $first->getMessage(),
+                ),
                 0,
                 $first,
             );
