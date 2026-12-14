@@ -3,6 +3,9 @@
 namespace Lle\CredentialBundle\Tests\Functional;
 
 use Lle\CredentialBundle\Entity\GroupCredential;
+use Lle\CredentialBundle\Exception\RemoteApiException;
+use Lle\CredentialBundle\Service\ClientService;
+use Lle\CredentialBundle\Service\CredentialService;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
@@ -89,6 +92,33 @@ class AdminPageTest extends FunctionalTestCase
 
         self::assertResponseIsSuccessful();
         self::assertTrue($this->isAllowed($group, $credential));
+    }
+
+    /**
+     * The change is saved locally: the page must be told "saved, but not synchronized" (200 + remoteError),
+     * not "failed" (a custom 2xx set by an exception listener is turned into a 500 by HttpKernel otherwise).
+     */
+    public function testARemoteErrorAfterALocalChangeIsAWarningAnswered200(): void
+    {
+        $group = $this->createGroup('EDITOR');
+        $credential = $this->createCredential('ROLE_ORDER_EDIT');
+        // ClientService is already built and shared (and does nothing in the test environment): swap the one the service uses
+        $remote = $this->createMock(ClientService::class);
+        $remote->method('toggleCredential')->willThrowException(new RemoteApiException('crudit-studio is down'));
+        $service = static::getContainer()->get(CredentialService::class);
+        (new \ReflectionProperty(CredentialService::class, 'client'))->setValue($service, $remote);
+
+        $this->loginAs('admin');
+        $token = $this->csrfToken();
+
+        $this->post(sprintf('/admin/credential/toggle-credential/%d/%d/1', $credential->getId(), $group->getId()), $token);
+
+        self::assertResponseStatusCodeSame(200);
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertIsArray($body);
+        self::assertArrayHasKey('remoteError', $body);
+        self::assertStringContainsString('crudit-studio is down', $body['remoteError']);
+        self::assertTrue($this->isAllowed($group, $credential), 'the local change is kept');
     }
 
     /**

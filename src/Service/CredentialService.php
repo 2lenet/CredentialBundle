@@ -174,13 +174,37 @@ class CredentialService
 
     /**
      * The remote repository has no endpoint for "these roles only": one call per role instead of the bulk one.
+     * A failure does not stop the loop (the remote repository gets as many roles as possible); the error is
+     * thrown at the end and names the roles left out of sync.
      *
      * @param list<Credential> $credentials
+     *
+     * @throws RemoteApiException
      */
     private function toggleEachRemotely(array $credentials, Group $group, bool $check): void
     {
+        $unsynchronized = [];
+        $first = null;
         foreach ($credentials as $credential) {
-            $this->client->toggleCredential($credential, $group, $check);
+            try {
+                $this->client->toggleCredential($credential, $group, $check);
+            } catch (RemoteApiException $e) {
+                $first ??= $e;
+                $unsynchronized[] = (string) $credential->getRole();
+            }
+        }
+
+        if ($first !== null) {
+            $this->logger?->warning('Roles not synchronized with the remote repository.', [
+                'group' => $group->getName(),
+                'roles' => $unsynchronized,
+            ]);
+
+            throw new RemoteApiException(
+                sprintf('%d role(s) not synchronized: %s. %s', count($unsynchronized), implode(', ', $unsynchronized), $first->getMessage()),
+                0,
+                $first,
+            );
         }
     }
 

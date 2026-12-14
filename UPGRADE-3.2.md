@@ -97,6 +97,16 @@ grep -rn "resetCache" src/ tests/
 The bundle now declares every package it uses. If your application does not already have them, `composer update` installs
 `symfony/asset`, `symfony/security-csrf`, `symfony/twig-bundle`, `symfony/yaml` and a few contracts. Nothing to do for a standard Symfony application.
 
+### 7. Declare `StatusPropertyInterface` on the entities with status rights
+
+The voter only applies the rights by status to a subject that implements `Lle\CredentialBundle\Contracts\StatusPropertyInterface`.
+Before, any object with a `getStatusPropertyValue()` method worked. An entity that has the method without declaring the interface
+is now **refused** on the roles restricted by status.
+
+```bash
+grep -rln "getStatusPropertyValue" src/ | xargs grep -L "StatusPropertyInterface"
+```
+
 ## Behavior changes (without action)
 
 - **A revocation is applied at once.** The cache of the voter is now reset after every change made from the page, from the commands and from `load`.
@@ -120,3 +130,6 @@ but it does not force anyone to enrol.
 ## Remote repository (crudit-studio)
 
 Nothing to do: the requests sent by the bundle are the same as in 3.1.5 (same urls, POST, group name in the query), so every version of crudit-studio that serves 3.1 serves 3.2.
+
+The role-by-role update (see above) sends the status variants (`ROLE_X_DRAFT`) to `toggle-credential`, as the remote repository stores them as roles:
+a variant the remote repository does not know yet is answered `404` and reported as not synchronized (nothing is lost locally).

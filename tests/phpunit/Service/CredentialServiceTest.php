@@ -136,6 +136,38 @@ class CredentialServiceTest extends TestCase
         $this->assertCacheWasReset();
     }
 
+    public function testARestrictedToggleKeepsGoingAfterAFailureAndNamesTheRolesNotSynchronized(): void
+    {
+        $first = (new Credential())->setRole('ROLE_ORDER_FIRST');
+        $second = (new Credential())->setRole('ROLE_ORDER_SECOND');
+        $third = (new Credential())->setRole('ROLE_ORDER_THIRD');
+
+        $called = [];
+        $this->client->method('toggleCredential')->willReturnCallback(
+            function (Credential $credential) use (&$called): void {
+                $called[] = $credential->getRole();
+                if ($credential->getRole() !== 'ROLE_ORDER_SECOND') {
+                    throw new RemoteApiException('HTTP 500');
+                }
+            },
+        );
+        $this->logger->expects($this->atLeastOnce())->method('warning')->with(
+            $this->anything(),
+            $this->callback(fn(array $context): bool => ($context['roles'] ?? null) === ['ROLE_ORDER_FIRST', 'ROLE_ORDER_THIRD'] || isset($context['action'])),
+        );
+
+        try {
+            $this->service->toggleGroup(new Group(), true, [$first, $second, $third]);
+            $this->fail('The remote error must be thrown at the end.');
+        } catch (RemoteApiException $e) {
+            $this->assertStringContainsString('ROLE_ORDER_FIRST, ROLE_ORDER_THIRD', $e->getMessage());
+            $this->assertStringNotContainsString('ROLE_ORDER_SECOND', $e->getMessage());
+        }
+
+        $this->assertSame(['ROLE_ORDER_FIRST', 'ROLE_ORDER_SECOND', 'ROLE_ORDER_THIRD'], $called, 'the loop goes on');
+        $this->assertCacheWasReset();
+    }
+
     public function testAllowStatusResetsCache(): void
     {
         $this->service->allowStatus((new Credential())->setRole('ROLE_X'), new Group(), false);

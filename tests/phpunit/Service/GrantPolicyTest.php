@@ -123,4 +123,25 @@ class GrantPolicyTest extends TestCase
 
         $this->assertSame([$edit, $editDraft], $policy->restrictSection('ORDER'));
     }
+
+    public function testAStatusVariantOfAProtectedRoleIsLeftOutToo(): void
+    {
+        $base = (new Credential())->setRole('ROLE_ADMIN_DROITS')->setSection('DROITS')->setStatusList(['X']);
+        $variant = (new Credential())->setRole('ROLE_ADMIN_DROITS_X')->setSection('DROITS')->setVisible(false);
+        $other = (new Credential())->setRole('ROLE_DROITS_OTHER')->setSection('DROITS');
+
+        $policy = $this->policy(['ROLE_ADMIN_DROITS', 'ROLE_ADMIN_DROITS_X', 'ROLE_DROITS_OTHER'], [$base, $variant, $other]);
+
+        $this->assertSame([$other], $policy->restrictSection('DROITS'));
+    }
+
+    public function testHoldingOnlyTheVariantIsNotEnoughToGrantTheRoleItBelongsTo(): void
+    {
+        $edit = (new Credential())->setRole('ROLE_ORDER_EDIT')->setSection('ORDER')->setStatusList(['DRAFT']);
+        $editDraft = (new Credential())->setRole('ROLE_ORDER_EDIT_DRAFT')->setSection('ORDER')->setVisible(false);
+
+        $policy = $this->policy(['ROLE_ORDER_EDIT_DRAFT'], [$edit, $editDraft]);
+
+        $this->assertSame([], $policy->restrictSection('ORDER'));
+    }
 }

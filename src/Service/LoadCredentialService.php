@@ -49,6 +49,8 @@ class LoadCredentialService
         $this->validate($credentials);
 
         $before = $this->allowedRights();
+        // the DQL deletes below bypass the unit of work: do not keep the entities loaded above as managed
+        $this->em->clear();
 
         // EntityManagerInterface::wrapInTransaction() does not exist on every supported doctrine/orm version
         $connection = $this->em->getConnection();

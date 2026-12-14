@@ -62,6 +62,8 @@ class RemoteErrorSubscriber implements EventSubscriberInterface
         $route = $event->getRequest()->attributes->get('_route');
 
         if (is_string($route) && isset(self::RIGHTS_ROUTES[$route])) {
+            // without it HttpKernel turns a 2xx answer set by an exception listener into a 500
+            $event->allowCustomResponseCode();
             $event->setResponse($isConfigurationError
                 ? new JsonResponse(['error' => $this->trans('flash.credential.misconfigured')], Response::HTTP_INTERNAL_SERVER_ERROR)
                 : new JsonResponse(['remoteError' => $this->trans(
