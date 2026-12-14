@@ -6,6 +6,7 @@ use Lle\CredentialBundle\Entity\GroupCredential;
 use Lle\CredentialBundle\Exception\RemoteApiException;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\CredentialService;
+use Lle\CredentialBundle\Service\LoadCredentialService;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
@@ -181,6 +182,38 @@ class AdminPageTest extends FunctionalTestCase
         $this->client->request('POST', '/admin/credential/load', ['_token' => $token]);
 
         self::assertResponseRedirects('/admin/credential/');
+    }
+
+    /**
+     * A load that succeeds, on the real database: it also runs the query reading the rights before and after.
+     */
+    public function testALoadReplacesTheMatrixWithTheRemoteOne(): void
+    {
+        $group = $this->createGroup('EDITOR');
+        $view = $this->createCredential('ROLE_ORDER_VIEW');
+        $this->em()->persist((new GroupCredential())->setGroupe($group)->setCredential($view)->setAllowed(true));
+        $this->em()->flush();
+        $this->loginAs('admin');
+
+        $remote = $this->createMock(ClientService::class);
+        $remote->method('load')->willReturn([
+            'credentials' => [['role' => 'ROLE_ORDER_EDIT', 'section' => 'ORDER']],
+            'groups' => [['name' => 'EDITOR', 'label' => 'Editor', 'isRole' => true]],
+            'group_credentials' => [['group' => 'EDITOR', 'credential' => 'ROLE_ORDER_EDIT', 'allowed' => true]],
+        ]);
+        $service = static::getContainer()->get(LoadCredentialService::class);
+        (new \ReflectionProperty(LoadCredentialService::class, 'client'))->setValue($service, $remote);
+        $token = $this->csrfToken();
+
+        $this->client->request('POST', '/admin/credential/load', ['_token' => $token]);
+
+        self::assertResponseRedirects('/admin/credential/');
+        $this->em()->clear();
+        $rows = $this->em()->getRepository(GroupCredential::class)->findAll();
+        self::assertCount(1, $rows);
+        self::assertSame('ROLE_ORDER_EDIT', $rows[0]->getCredential()?->getRole());
+        self::assertTrue($rows[0]->isAllowed());
+        self::assertSame('EDITOR', $rows[0]->getGroupe()?->getName());
     }
 
     public function testTheMatrixIsNotTouchedByAFailedLoad(): void

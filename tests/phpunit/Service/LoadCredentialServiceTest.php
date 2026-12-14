@@ -37,16 +37,29 @@ class LoadCredentialServiceTest extends TestCase
     /** @var list<string> */
     private array $events = [];
 
+    /** @var list<list<array{name: string, role: string}>> */
+    private array $rightsReads = [];
+
+    /**
+     * @return list<array{name: string, role: string}>
+     */
+    private function nextRightsRead(): array
+    {
+        return array_shift($this->rightsReads) ?? [];
+    }
+
     protected function setUp(): void
     {
         $this->events = [];
+        $this->rightsReads = [];
         $this->cache = new ArrayAdapter();
         $version = $this->cache->getItem(CredentialVoter::CACHE_KEY_VERSION);
         $version->set('v1');
         $this->cache->save($version);
 
         $query = $this->createMock(Query::class);
-        $query->method('getArrayResult')->willReturn([]);
+        // one answer per read of the rights (before, after the load); [] when none is queued
+        $query->method('getArrayResult')->willReturnCallback($this->nextRightsRead(...));
         $query->method('execute')->willReturnCallback(function (): int {
             $this->events[] = 'delete';
 
@@ -157,11 +170,16 @@ class LoadCredentialServiceTest extends TestCase
     public function testAppliedChangesAreLogged(): void
     {
         $this->client->method('load')->willReturn(['credentials' => [], 'groups' => [], 'group_credentials' => []]);
+        // before: A (stays) and B (revoked); after: A and C (granted)
+        $this->rightsReads = [
+            [['name' => 'EDITOR', 'role' => 'ROLE_A'], ['name' => 'EDITOR', 'role' => 'ROLE_B']],
+            [['name' => 'EDITOR', 'role' => 'ROLE_A'], ['name' => 'EDITOR', 'role' => 'ROLE_C']],
+        ];
         $logger = $this->createMock(LoggerInterface::class);
         $this->logger = $logger;
         $logger->expects($this->once())->method('warning')->with(
             $this->stringContains('remote repository'),
-            $this->equalTo(['granted' => 0, 'revoked' => 0, 'total' => 0]),
+            $this->equalTo(['granted' => 1, 'revoked' => 1, 'total' => 2]),
         );
 
         $this->makeService()->load();
