@@ -7,6 +7,11 @@ use Lle\CredentialBundle\Entity\Credential;
 
 class CredentialFactory
 {
+    /**
+     * @var array<string, true>
+     */
+    protected array $declaredRoles = [];
+
     public function __construct(
         protected EntityManagerInterface $em,
     ) {
@@ -68,6 +73,24 @@ class CredentialFactory
         $this->em->persist($credential);
 
         return $credential;
+    }
+
+    public function markAsDeclared(string $role): void
+    {
+        $this->declaredRoles[$role] = true;
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getDeclaredRoles(): array
+    {
+        return array_map('strval', array_keys($this->declaredRoles));
+    }
+
+    public function resetDeclaredRoles(): void
+    {
+        $this->declaredRoles = [];
     }
 
     public function generateSection(string $role): string
