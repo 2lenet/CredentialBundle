@@ -8,7 +8,6 @@ use Lle\CredentialBundle\Exception\ConfigurationClientUrlNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
 use Lle\CredentialBundle\Factory\CredentialFactory;
-use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Lle\CredentialBundle\Exception\RemoteApiException;
@@ -25,7 +24,7 @@ class WarmupCredentialService
         protected ClientService $client,
         protected EntityManagerInterface $em,
         protected NormalizerInterface $normalizer,
-        protected CacheItemPoolInterface $cache,
+        protected RightsCache $rightsCache,
         protected TranslatorInterface $translator,
         protected CredentialFactory $credentialFactory,
     ) {
@@ -54,6 +53,6 @@ class WarmupCredentialService
         );
         $this->client->warmup($credentials);
 
-        $this->resetCache();
+        $this->rightsCache->reset();
     }
 }

@@ -9,12 +9,12 @@ use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Service\ClientService;
 use Lle\CredentialBundle\Service\CredentialWarmupTrait;
+use Lle\CredentialBundle\Service\RightsCache;
 use Lle\CredentialBundle\Service\WarmupCredentialService;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Psr\Cache\CacheItemInterface;
-use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -100,9 +100,6 @@ class WarmupCredentialServiceTest extends TestCase
             'locales' => ['fr'],
         ]);
 
-        $cache = $this->createMock(CacheItemPoolInterface::class);
-        $cache->method('getItem')->willReturn($this->createMock(CacheItemInterface::class));
-
         return new WarmupCredentialService(
             $warmuppers,
             $parameterBag,
@@ -116,7 +113,7 @@ class WarmupCredentialServiceTest extends TestCase
             ),
             $this->entityManager,
             $this->createMock(NormalizerInterface::class),
-            $cache,
+            new RightsCache(new ArrayAdapter()),
             $this->createMock(TranslatorInterface::class),
             $this->credentialFactory,
         );

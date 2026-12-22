@@ -65,9 +65,9 @@ class CredentialFactory
             ->setRole($credentialArray['role'])
             ->setSection($credentialArray['section'] ?? $this->generateSection($credentialArray['role']))
             ->setLabel($credentialArray['label'] ?? $credentialArray['role'])
-            ->setStatusList($credentialArray['statusList'])
-            ->setVisible($credentialArray['visible'])
-            ->setType($credentialArray['type'])
+            ->setStatusList($credentialArray['statusList'] ?? [])
+            ->setVisible($credentialArray['visible'] ?? true)
+            ->setType($credentialArray['type'] ?? null)
             ->setCreatedAt(new \DateTimeImmutable());
 
         $this->em->persist($credential);
@@ -97,6 +97,6 @@ class CredentialFactory
     {
         $explodedRole = explode('_', $role);
 
-        return strtoupper($explodedRole[1]);
+        return strtoupper($explodedRole[1] ?? $explodedRole[0]);
     }
 }
