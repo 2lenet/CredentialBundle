@@ -7,6 +7,7 @@ use Lle\CredentialBundle\Entity\Credential;
 use Lle\CredentialBundle\Exception\ConfigurationClientUrlNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectCodeNotDefinedException;
 use Lle\CredentialBundle\Exception\ConfigurationProjectTokenNotDefinedException;
+use Lle\CredentialBundle\Factory\CredentialFactory;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Lle\CredentialBundle\Exception\RemoteApiException;
@@ -25,6 +26,7 @@ class WarmupCredentialService
         protected NormalizerInterface $normalizer,
         protected RightsCache $rightsCache,
         protected TranslatorInterface $translator,
+        protected CredentialFactory $credentialFactory,
     ) {
     }
 
@@ -36,11 +38,19 @@ class WarmupCredentialService
      */
     public function warmup(): void
     {
+        $this->credentialFactory->resetDeclaredRoles();
+
         foreach ($this->warmuppers as $warmup) {
             $warmup->warmup();
         }
 
-        $credentials = $this->getCredentials($this->em->getRepository(Credential::class)->findAll());
+        $credentialRepository = $this->em->getRepository(Credential::class);
+        $declaredRoles = $this->credentialFactory->getDeclaredRoles();
+        $credentials = $this->getCredentials(
+            $declaredRoles !== []
+                ? $credentialRepository->findBy(['role' => $declaredRoles])
+                : $credentialRepository->findAll()
+        );
         $this->client->warmup($credentials);
 
         $this->rightsCache->reset();

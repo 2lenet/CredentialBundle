@@ -14,6 +14,8 @@ trait CredentialWarmupTrait
         ?bool $visible = true,
         ?string $type = null,
     ): void {
+        $this->credentialFactory->markAsDeclared($role);
+
         $credential = $this->entityManager->getRepository(Credential::class)->findOneBy(['role' => $role]);
         if ($credential) {
             $this->credentialFactory->update($credential, $section, $label, $statusList, $visible, $type);
