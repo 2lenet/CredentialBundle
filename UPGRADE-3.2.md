@@ -80,6 +80,7 @@ See [Remote repository integration](docs/remote_repository.md#security).
 | `CredentialService` | the constructor takes a `RightsCache` and an optional `LoggerInterface` (new last arguments) |
 | `LoadCredentialService` | the constructor takes a `RightsCache` and an optional `LoggerInterface` instead of the cache pool |
 | `InitCredentialService`, `WarmupCredentialService` | the constructor takes a `RightsCache` instead of the cache pool |
+| `WarmupCredentialService` | the constructor also takes a `CredentialFactory` (new last argument) |
 | `CredentialService::toggleGroup()`, `toggleSection()` | new optional argument `?array $only` (restrict the change to these credentials) |
 | `CredentialService::checkGroupCredentials()`, `allowStatusGroupCredentials()` | return the changes (`array`) instead of `void` |
 | `CredentialServiceTrait::resetCache()` | removed: use `RightsCache::reset()` |

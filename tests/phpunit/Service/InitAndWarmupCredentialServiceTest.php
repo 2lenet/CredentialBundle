@@ -9,6 +9,7 @@ use Lle\CredentialBundle\Entity\Group;
 use Lle\CredentialBundle\Entity\GroupCredential;
 use Lle\CredentialBundle\Exception\ProjectAlreadyInitializedException;
 use Lle\CredentialBundle\Exception\RemoteApiException;
+use Lle\CredentialBundle\Factory\CredentialFactory;
 use Lle\CredentialBundle\Repository\CredentialRepository;
 use Lle\CredentialBundle\Repository\GroupRepository;
 use Lle\CredentialBundle\Service\ClientService;
@@ -102,6 +103,7 @@ class InitAndWarmupCredentialServiceTest extends TestCase
             $this->normalizer,
             new RightsCache($this->pool),
             $this->translator,
+            new CredentialFactory($this->em),
         );
     }
 

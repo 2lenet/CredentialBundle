@@ -14,7 +14,10 @@ bin/console lle:credential:init
 
 It allows you to create all your rights for your CRUD via warmups.
 
-If you're using a remote repository, it will also be updated.
+If you're using a remote repository, it will also be updated: only the rights declared by the warmups
+(through `CredentialWarmupTrait::checkAndCreateCredential()`) are sent, and the remote repository removes
+the rights it no longer receives (except the per-status rights created by "allow for status"). Run
+`lle:credential:load` afterwards to drop them from the local table too.
 
 ```bash
 bin/console lle:credential:warmup

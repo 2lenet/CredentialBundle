@@ -61,4 +61,27 @@ class CredentialFactoryTest extends TestCase
 
         self::assertSame([], $credential->getStatusList());
     }
+
+    public function testNoRoleIsDeclaredByDefault(): void
+    {
+        self::assertSame([], $this->credentialFactory->getDeclaredRoles());
+    }
+
+    public function testMarkAsDeclaredCollectsEveryRoleOnlyOnce(): void
+    {
+        $this->credentialFactory->markAsDeclared('ROLE_A');
+        $this->credentialFactory->markAsDeclared('ROLE_B');
+        $this->credentialFactory->markAsDeclared('ROLE_A');
+
+        self::assertSame(['ROLE_A', 'ROLE_B'], $this->credentialFactory->getDeclaredRoles());
+    }
+
+    public function testResetDeclaredRolesForgetsThePreviousWarmup(): void
+    {
+        $this->credentialFactory->markAsDeclared('ROLE_A');
+
+        $this->credentialFactory->resetDeclaredRoles();
+
+        self::assertSame([], $this->credentialFactory->getDeclaredRoles());
+    }
 }

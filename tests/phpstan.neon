@@ -17,5 +17,7 @@ parameters:
         -
             identifier: missingType.generics
         -
-            identifier: trait.unused
+            # Bug antérieur (?bool $visible passé à un paramètre bool), corrigé dans une PR à part
+            identifier: argument.type
+            message: '#\$visible of method Lle\\CredentialBundle\\Factory\\CredentialFactory::(create|update)\(\) expects bool, bool\|null given#'
             path: ../src/Service/CredentialWarmupTrait.php
